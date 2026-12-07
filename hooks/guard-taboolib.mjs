@@ -116,7 +116,7 @@ function detectWarnings(text) {
   const warnings = []
 
   if (/override\s+fun\s+on(?:Enable|Disable)\s*\(/.test(code)) {
-    warnings.push('检测到 onEnable/onDisable 覆盖：优先使用 `@Awake(LifeCycle.ENABLE/DISABLE)`。')
+    warnings.push('检测到 onEnable/onDisable 覆盖：允许，但不要与 `@Awake(LifeCycle.ENABLE/DISABLE)` 对同一阶段重复初始化。')
   }
 
   if (/execute\s*<[^>]+>\s*\{[\s\S]{0,800}?(?:database\.|easyQuery\.|redis|http|readText\s*\(|File\s*\()/.test(code)) {

@@ -34,7 +34,7 @@ If MCP tools are unavailable, read the same files directly. MCP output is eviden
 The plugin also ships Codex hooks:
 
 - `SessionStart` injects a short Evidence Policy reminder when a TabooLib project is detected.
-- `PreToolUse` blocks high-confidence `JavaPlugin` inheritance and warns about lifecycle overrides, main-thread IO, async Bukkit writes, raw `Material`, and manual log prefixes.
+- `PreToolUse` blocks high-confidence `JavaPlugin` inheritance and warns about duplicate lifecycle initialization, main-thread IO, async Bukkit writes, raw `Material`, and manual log prefixes.
 - `PostToolUse` reminds you to run the QA checklist after editing TabooLib Kotlin code.
 
 ## Architecture Alignment
@@ -43,8 +43,8 @@ This skill follows the architecture standards defined in `taboolib-bukkit-plugin
 
 ### Plugin Main Class
 - ✅ Must be Kotlin `object`, not `class`
-- ✅ Never extend `JavaPlugin` or `Plugin()` directly
-- ✅ Use `@Awake(LifeCycle.ENABLE/DISABLE)` instead of `onEnable()/onDisable()`
+- ✅ Extend `taboolib.common.platform.Plugin`, never `JavaPlugin`
+- ✅ Prefer `@Awake(LifeCycle.ENABLE/DISABLE)` for multiple lifecycle entries; overriding `onEnable()` / `onDisable()` is allowed, but do not duplicate the same phase
 - ✅ Use `bukkitPlugin` property, not `BukkitPlugin.getInstance()`
 
 ### Command System
@@ -469,7 +469,8 @@ taboolib.common.platform.event    - @SubscribeEvent
 taboolib.common.platform.function - submit, submitAsync, info, warning, severe
 taboolib.module.configuration     - @Config, Configuration
 taboolib.module.lang              - sendLang, asLangText
-taboolib.expansion.ioc.annotation - @Component, @Resource, @PostConstruct
+taboolib.expansion.ioc.annotation - TabooLib 自带 database-ioc: @Component, @Resource, @PostConstruct
+top.wcpe.taboolib.ioc.annotation - 独立 IoC: @Component, @Service, @Repository, @Inject, @PostConstruct
 taboolib.module.nms                 - nmsProxy, nmsProxyClass, Packet, PacketImpl, PacketSendEvent, MinecraftVersion
 taboolib.module.nms.remap           - require (bytecode-level class check)
 taboolib.module.incision            - IncisionBootstrap entry point

@@ -1,488 +1,287 @@
-# Card 05: IoC Container & Dependency Injection
+# Card 05: IoC 容器与依赖注入
 
 ## When to Use
 
-Load this card when:
-- User asks about "IOC", "DI", "@Component", "@Inject", "@Resource", "Bean", "注入失败"
-- Need to implement service layer with dependency injection
-- Troubleshooting "No bean found" or injection errors
-- Implementing testable, loosely-coupled architecture
+- 用户提到 "IoC", "DI", "@Component", "@Inject", "@Resource", "Bean", "注入失败"
+- 需要实现 service / repository 分层
+- 排查 "No bean found"、`lateinit` 未初始化、循环依赖
+- 需要判断用 TabooLib 自带 `database-ioc` 还是独立 `top.wcpe.taboolib.ioc`
 
 ## Core Idea
 
-TabooLib provides Spring-like IoC container via `database-ioc` module. Use `@Component` (or `@Service`/`@Repository`) to mark beans, `@Resource` for field injection, `@PostConstruct` for post-initialization. **Only @Component beans can be injected** - plain data classes or objects without @Component will fail. **Prototype and custom-scoped beans skip @PreDestroy callbacks** - manual cleanup required.
+TabooLib 生态里有**两套互不兼容的 IoC 栈**：
 
-## Recommended Pattern
+| 方案 | 坐标 / 包名 | 安装方式 | 典型入口 |
+|---|---|---|---|
+| TabooLib 自带 | `taboolib.expansion.ioc.*` / `database-ioc` | `taboolib { env { install(IOC) } }` | `@Component`、`@Resource`、`BeanContainer` |
+| WCPE 独立 IoC | `top.wcpe.taboolib.ioc.*` | `taboo("top.wcpe.taboolib.ioc:taboolib-ioc:<version>")` + `relocate`，或 `top.wcpe.taboolib.ioc` Gradle 插件 | `@Component`、`@Inject`、`BeanContainer`、`IocTestContext` |
 
-### Module Setup
+**第一原则：先看用户项目的 import。** 两套简单名相同，但注解包名不同；混用会导致“注解不生效 / No bean found”。不要在同一个项目里同时引入两套。
 
-**build.gradle.kts**:
+## Choose the Stack
+
+### 用 TabooLib 自带 `database-ioc`
+
+适合：
+
+- 项目已经在用 `taboolib.expansion.ioc.annotation.*`
+- 需要 `PLAYER` 作用域、`database-ioc` 既有集成
+- 项目没有独立 IoC 的依赖
+
+安装：
+
 ```kotlin
-dependencies {
-    taboo("database-ioc")  // ← Required for IoC
+import io.izzel.taboolib.gradle.IOC
+
+taboolib {
+    env {
+        install(IOC)
+    }
+}
+```
+
+### 用独立 `top.wcpe.taboolib.ioc`
+
+适合：
+
+- 项目明确依赖 `top.wcpe.taboolib.ioc:taboolib-ioc`
+- 需要 `@Service` / `@Repository` / `@Controller`、条件装配、`@Configuration`/`@Bean`、`@PropertySource`、AOP、`@ThreadScope`、`@RefreshScope`、`IocTestContext`
+- 需要编译期静态诊断或 `weaving(true)`
+
+最小安装（Kotlin DSL）：
+
+```kotlin
+plugins {
+    id("io.izzel.taboolib") version "<user-version>"
+    id("top.wcpe.taboolib.ioc") version "0.2.1" // 以用户项目为准
+}
+
+taboolibIoc {
+    autoTakeover(true)                       // 自动注入依赖 + 自动追加 relocate
+    iocVersion("1.2.0-SNAPSHOT")             // 不写则读 taboolib.ioc.version，再回退插件内置版本
+    targetPackage("com.example.plugin")      // 不写则按 taboolib.env.group / project.group 推导
+    weaving(false)                           // true 时构建期织入具体类切面
+    analysisFailOnError(true)
+    analysisFailOnWarning(false)
 }
 
 taboolib {
     env {
-        install("database-ioc")
+        install(Basic)
+        install(Bukkit)
     }
-    relocate("taboolib", "${project.group}.taboolib")  // ← Required!
+    version { taboolib = "<user-taboolib-version>" }
 }
 ```
 
-### Component Definition
+如果不用 Gradle 插件，手工方式是：
 
-**Package**: `taboolib.expansion.ioc.annotation`
+```kotlin
+repositories {
+    maven("https://maven.wcpe.top/repository/maven-public/")
+}
+
+dependencies {
+    taboo("top.wcpe.taboolib.ioc:taboolib-ioc:1.3.0") // 以用户项目为准
+}
+
+taboolib {
+    relocate("top.wcpe.taboolib.ioc", "${project.group}.ioc")
+}
+```
+
+> 独立 IoC 的插件 ID `top.wcpe.taboolib.ioc` **不在 Gradle Plugin Portal**。必须在 `settings.gradle.kts` 的 `pluginManagement.repositories` 里加 `https://maven.wcpe.top/repository/maven-releases/`。
+
+目标包推导优先级（源码 `TaboolibIocResolver.resolveTargetPackage`）：
+
+1. `taboolibIoc.targetPackage`
+2. `gradle.properties` 的 `taboolib.ioc.version` / `taboolib.env.group`
+3. `taboolib { env { group = ... } }`
+4. `project.group`
+
+最终 relocate 目标是 `<目标包根>.ioc`；如果目标包与 `top.wcpe.taboolib.ioc` 存在前缀包含关系，会追加 `.ioc` 避免自 relocate。
+
+## Independent IoC Patterns
+
+### 组件与注入
+
+```kotlin
+import top.wcpe.yourplugin.ioc.annotation.Component
+import top.wcpe.yourplugin.ioc.annotation.Inject
+import top.wcpe.yourplugin.ioc.annotation.Service
+import top.wcpe.yourplugin.ioc.annotation.Repository
+
+@Repository
+class PlayerRepository {
+    fun findByUuid(uuid: String): PlayerData? = null
+}
+
+@Service
+class PlayerService @Inject constructor(
+    private val repository: PlayerRepository
+) {
+    fun get(uuid: String): PlayerData? = repository.findByUuid(uuid)
+}
+```
+
+字段注入、方法注入都支持：
+
+```kotlin
+@Service
+class OrderService {
+    @Inject
+    lateinit var playerService: PlayerService
+
+    @Inject
+    fun bindFormatter(formatter: TextFormatter) {
+        // method injection
+    }
+}
+```
+
+### 生命周期回调
+
+```kotlin
+import top.wcpe.yourplugin.ioc.annotation.PostConstruct
+import top.wcpe.yourplugin.ioc.annotation.PostEnable
+import top.wcpe.yourplugin.ioc.annotation.PreDestroy
+
+@Service
+class PlayerService {
+    @PostConstruct
+    fun init() { }
+
+    @PostEnable
+    fun onEnable() { }
+
+    @PreDestroy
+    fun cleanup() { }
+}
+```
+
+### 容器查询
+
+```kotlin
+import top.wcpe.yourplugin.ioc.bean.BeanContainer
+
+val service = BeanContainer.getBean<PlayerService>()
+val maybe = BeanContainer.getBeanOrNull<PlayerService>()
+```
+
+业务代码优先用注入；`BeanContainer` 只用于入口/框架边界，避免 Service Locator。
+
+### 测试
+
+独立 IoC 的测试入口是：
+
+- `top.wcpe.taboolib.ioc.IocTestContext`：纯 JUnit 容器测试，不依赖 TabooLib 运行时。
+- `top.wcpe.taboolib.ioc.test.TabooLibIocTest`：JUnit 5 扩展，模拟 TabooLib 生命周期并引导 IoC。
+
+示例：
+
+```kotlin
+import org.junit.jupiter.api.Test
+import top.wcpe.taboolib.ioc.IocTestContext
+
+class PlayerServiceTest {
+    @Test
+    fun injectedServiceWorks() {
+        val context = IocTestContext()
+        context.register(PlayerRepository::class.java)
+        context.register(PlayerService::class.java)
+        val service = context.getBean(PlayerService::class.java)
+        // assertions
+    }
+}
+```
+
+## TabooLib `database-ioc` Patterns
+
+如果用户项目用的是 `taboolib.expansion.ioc.annotation.*`，按项目现有写法维护：
 
 ```kotlin
 import taboolib.expansion.ioc.annotation.Component
 import taboolib.expansion.ioc.annotation.Resource
 import taboolib.expansion.ioc.annotation.PostConstruct
-import taboolib.expansion.ioc.annotation.PreDestroy
-import taboolib.expansion.ioc.bean.BeanScope
 
-// Basic component (singleton by default)
 @Component
 class PlayerService {
-    
     @Resource
-    lateinit var dataRepository: PlayerDataRepository
-    
+    lateinit var repository: PlayerRepository
+
     @PostConstruct
-    fun init() {
-        // Called after all dependencies injected
-        println("PlayerService initialized")
-    }
-    
-    @PreDestroy
-    fun cleanup() {
-        // Called during plugin disable (SINGLETON only!)
-        println("PlayerService cleanup")
-    }
-    
-    fun getPlayerData(uuid: UUID): PlayerData {
-        return dataRepository.findByUuid(uuid)
-    }
-}
-
-// Repository component
-@Component
-class PlayerDataRepository {
-    fun findByUuid(uuid: UUID): PlayerData {
-        // Database query
-    }
+    fun init() { }
 }
 ```
 
-### Bean Scopes
-
-```kotlin
-@Target(AnnotationTarget.CLASS)
-annotation class Component(val scope: BeanScope = BeanScope.SINGLETON)
-
-enum class BeanScope {
-    SINGLETON,   // One instance per application (default)
-    PROTOTYPE,   // New instance on each retrieval
-    PLAYER       // One instance per player (bound to join/quit)
-}
-```
-
-**Singleton** (default):
-```kotlin
-@Component  // scope = SINGLETON by default
-class ConfigService {
-    // One instance shared across application
-}
-```
-
-**Prototype** (new instance each time):
-```kotlin
-@Component(scope = BeanScope.PROTOTYPE)
-class TaskExecutor {
-    // New instance on each BeanContainer.getBean() call
-    // ⚠️ WARNING: @PreDestroy NOT called for prototype beans!
-}
-```
-
-**Player-scoped** (one per player):
-```kotlin
-@Component(scope = BeanScope.PLAYER)
-class PlayerSession {
-    // One instance per player
-    // Created on player join, destroyed on player quit
-    // @PreDestroy called on player quit
-}
-```
-
-### Dependency Injection Types
-
-**Field Injection** (most common):
-```kotlin
-@Component
-class MyService {
-    @Resource
-    lateinit var dependency: OtherService
-}
-```
-
-**Constructor Injection** (preferred for immutability):
-```kotlin
-@Component
-class MyService(
-    private val dependency: OtherService  // ← Auto-injected
-) {
-    // No @Resource needed for constructor params
-}
-```
-
-**Method Injection** (rare):
-```kotlin
-@Component
-class MyService {
-    private lateinit var dependency: OtherService
-    
-    @Resource
-    fun setDependency(dep: OtherService) {
-        this.dependency = dep
-    }
-}
-```
-
-### Lifecycle Callbacks
-
-```kotlin
-@Component
-class MyService {
-    
-    @Resource
-    lateinit var dependency: OtherService
-    
-    @PostConstruct
-    fun init() {
-        // Called after all @Resource fields injected
-        // Safe to use dependencies here
-        dependency.initialize()
-    }
-    
-    @PreDestroy
-    fun cleanup() {
-        // Called during plugin disable
-        // ⚠️ Only for SINGLETON and PLAYER scopes!
-        // PROTOTYPE beans skip this callback
-        dependency.close()
-    }
-}
-```
-
-### Manual Bean Retrieval (Service Locator Anti-Pattern)
-
-**⚠️ Avoid in business code** - use dependency injection instead:
-```kotlin
-import taboolib.expansion.ioc.bean.BeanContainer
-
-// Get singleton bean
-val service = BeanContainer.getBean<PlayerService>()
-
-// Get prototype bean (new instance)
-val executor = BeanContainer.getBean<TaskExecutor>()
-
-// Get player-scoped bean
-val session = BeanContainer.getBean<PlayerSession>(player.uniqueId)
-```
+不要把它替换成 `@Inject`、`@Service`、`top.wcpe.*`，除非项目明确迁移到独立 IoC。
 
 ## Common Mistakes
 
-### ❌ Mistake 1: Injecting non-@Component classes
-```kotlin
-data class PlayerData(val name: String)  // ← Not a @Component!
-
-@Component
-class MyService {
-    @Resource
-    lateinit var playerData: PlayerData  // ← Injection will fail!
-}
-```
-**Why wrong**: Only @Component beans can be injected. Plain data classes are not beans.
-
-**Fix**: Inject service that provides data
-```kotlin
-data class PlayerData(val name: String)  // ← Plain data class
-
-@Component
-class PlayerDataService {  // ← This is the bean
-    fun getData(name: String): PlayerData = PlayerData(name)
-}
-
-@Component
-class MyService {
-    @Resource
-    lateinit var playerDataService: PlayerDataService  // ← Inject the service
-}
-```
-
-### ❌ Mistake 2: Using BeanContainer in business code
-```kotlin
-@Component
-class MyService {
-    fun doSomething() {
-        val other = BeanContainer.getBean<OtherService>()  // ← Service Locator anti-pattern!
-        other.execute()
-    }
-}
-```
-**Why wrong**: Service Locator pattern hides dependencies and makes testing harder.
-
-**Fix**: Use dependency injection
-```kotlin
-@Component
-class MyService {
-    @Resource
-    lateinit var other: OtherService  // ← Explicit dependency
-    
-    fun doSomething() {
-        other.execute()
-    }
-}
-```
-
-### ❌ Mistake 3: Expecting @PreDestroy for prototype beans
-```kotlin
-@Component(scope = BeanScope.PROTOTYPE)
-class ResourceHolder {
-    private val connection = openConnection()
-    
-    @PreDestroy
-    fun cleanup() {
-        connection.close()  // ← NEVER CALLED for prototype beans!
-    }
-}
-```
-**Why wrong**: Prototype beans skip @PreDestroy callbacks. Resources leak.
-
-**Fix**: Manual cleanup or use singleton
-```kotlin
-@Component(scope = BeanScope.PROTOTYPE)
-class ResourceHolder {
-    private val connection = openConnection()
-    
-    fun close() {  // ← Manual cleanup method
-        connection.close()
-    }
-}
-
-// Caller must close manually
-val holder = BeanContainer.getBean<ResourceHolder>()
-try {
-    holder.use()
-} finally {
-    holder.close()  // ← Manual cleanup
-}
-```
-
-### ❌ Mistake 4: Missing relocate configuration
-```kotlin
-// build.gradle.kts
-taboolib {
-    env {
-        install("database-ioc")
-    }
-    // Missing relocate! ← IoC may not work correctly
-}
-```
-**Why wrong**: IoC container requires relocation to avoid conflicts.
-
-**Fix**: Add relocate configuration
-```kotlin
-taboolib {
-    env {
-        install("database-ioc")
-    }
-    relocate("taboolib", "${project.group}.taboolib")  // ← Required
-}
-```
-
-### ❌ Mistake 5: Using dependencies before @PostConstruct
-```kotlin
-@Component
-class MyService {
-    @Resource
-    lateinit var dependency: OtherService
-    
-    init {
-        dependency.initialize()  // ← dependency not injected yet!
-    }
-}
-```
-**Why wrong**: Dependencies are injected after constructor, before @PostConstruct.
-
-**Fix**: Use @PostConstruct
-```kotlin
-@Component
-class MyService {
-    @Resource
-    lateinit var dependency: OtherService
-    
-    @PostConstruct
-    fun init() {
-        dependency.initialize()  // ← Safe: dependencies injected
-    }
-}
-```
-
-### ❌ Mistake 6: Circular dependencies
-```kotlin
-@Component
-class ServiceA {
-    @Resource
-    lateinit var serviceB: ServiceB  // ← Circular!
-}
-
-@Component
-class ServiceB {
-    @Resource
-    lateinit var serviceA: ServiceA  // ← Circular!
-}
-```
-**Why wrong**: Circular dependencies cause initialization deadlock.
-
-**Fix**: Refactor to remove cycle
-```kotlin
-@Component
-class ServiceA {
-    @Resource
-    lateinit var serviceC: ServiceC  // ← Shared dependency
-}
-
-@Component
-class ServiceB {
-    @Resource
-    lateinit var serviceC: ServiceC  // ← Shared dependency
-}
-
-@Component
-class ServiceC {
-    // No circular dependencies
-}
-```
-
-## Minimal Example
-
-**Complete IoC setup**:
+### ❌ Mistake 1: 混用两套注解
 
 ```kotlin
-package com.example.plugin.service
-
 import taboolib.expansion.ioc.annotation.Component
-import taboolib.expansion.ioc.annotation.Resource
-import taboolib.expansion.ioc.annotation.PostConstruct
-import taboolib.expansion.ioc.annotation.PreDestroy
-import java.util.UUID
+import top.wcpe.taboolib.ioc.annotation.Inject // ← 不同容器
+```
 
-// Repository layer
-@Component
-class PlayerRepository {
-    fun findByUuid(uuid: UUID): PlayerData? {
-        // Database query
-        return null
-    }
-    
-    fun save(data: PlayerData) {
-        // Database save
-    }
+**Why wrong**: 两套容器各自扫描自己的注解，混用会得到一个“有注解但永远不会被注入”的 Bean。
+
+**Fix**: 先 `grep` 项目现有 import，统一到一套。
+
+### ❌ Mistake 2: 注入非 Bean
+
+```kotlin
+data class PlayerData(val name: String)
+
+@Service
+class MyService {
+    @Inject
+    lateinit var data: PlayerData // ← data class 不是 Bean
 }
+```
 
-// Service layer
-@Component
-class PlayerService {
-    
-    @Resource
-    lateinit var repository: PlayerRepository
-    
-    @PostConstruct
-    fun init() {
-        println("PlayerService initialized")
-    }
-    
-    @PreDestroy
-    fun cleanup() {
-        println("PlayerService cleanup")
-    }
-    
-    fun getOrCreate(uuid: UUID): PlayerData {
-        return repository.findByUuid(uuid) ?: PlayerData(uuid).also {
-            repository.save(it)
-        }
-    }
-}
+**Fix**: 注入提供数据的 Service/Repository，或把 `PlayerData` 通过方法参数传入。
 
-// Data class (not a bean)
-data class PlayerData(
-    val uuid: UUID,
-    var coins: Int = 0
-)
+### ❌ Mistake 3: 在构造函数里使用尚未注入的字段
 
-// Usage in command
-@CommandBody
-val balance = subCommand {
-    execute<ProxyPlayer> { player, _, _ ->
-        val data = playerService.getOrCreate(player.uniqueId)
-        player.sendMessage("Balance: ${data.coins}")
+```kotlin
+@Service
+class MyService {
+    @Inject
+    lateinit var dependency: OtherService
+
+    init {
+        dependency.initialize() // ← 还没注入
     }
 }
 ```
+
+**Fix**: 用 `@PostConstruct`（独立 IoC）或项目对应生命周期回调。
+
+### ❌ Mistake 4: 独立 IoC 没加仓库或插件版本
+
+`top.wcpe.taboolib.ioc` 不在 Plugin Portal。只写 `plugins { id("top.wcpe.taboolib.ioc") version "..." }` 会报找不到插件。
+
+**Fix**: 在 `settings.gradle.kts` 的 `pluginManagement.repositories` 增加 `maven.wcpe.top` releases。
+
+### ❌ Mistake 5: 以为 `@PreDestroy` 对所有作用域都生效
+
+独立 IoC 中 prototype / 自定义作用域 Bean 不参与容器关闭时的统一销毁；需要手动清理。
 
 ## Checklist
 
-Before using IoC:
-
-- [ ] Verify `database-ioc` module installed in build.gradle.kts
-- [ ] Confirm `relocate` configured in taboolib block
-- [ ] Check all injectable classes have @Component annotation
-- [ ] Verify no circular dependencies exist
-- [ ] Confirm prototype beans have manual cleanup if needed
-- [ ] Check @PostConstruct used for initialization, not constructor
-
-After implementing IoC:
-
-- [ ] Test beans are created and injected correctly
-- [ ] Verify @PostConstruct callbacks execute
-- [ ] Test @PreDestroy callbacks execute on plugin disable (singleton only)
-- [ ] Confirm no "No bean found" errors in logs
-- [ ] Test player-scoped beans create/destroy on join/quit
-- [ ] Verify prototype beans create new instances each time
-
-## Version-Specific Notes
-
-**TabooLib 6.2.0+ (database-ioc 1.1.0+)**:
-- Requires Kotlin 2.1.0+
-- Must use `taboo()` not `compileOnly()`
-- Must configure `relocate()`
-- Prototype beans skip @PreDestroy (breaking change)
-
-**TabooLib 6.1.x**:
-- Older IoC implementation, check wiki for differences
-
-## Troubleshooting
-
-**Error: "No bean found for type X"**
-- Cause: Class missing @Component annotation
-- Fix: Add @Component to the class
-
-**Error: "lateinit property not initialized"**
-- Cause: Using dependency before @PostConstruct
-- Fix: Move initialization to @PostConstruct
-
-**Error: "Circular dependency detected"**
-- Cause: ServiceA → ServiceB → ServiceA
-- Fix: Refactor to remove cycle, extract shared dependency
-
-**Error: "Resource leak" (prototype beans)**
-- Cause: @PreDestroy not called for prototype beans
-- Fix: Add manual cleanup method, call explicitly
+- [ ] 用 `grep -r "ioc.annotation" src/` 确认项目用的是哪套 IoC
+- [ ] 同一项目只保留一套 IoC 注解
+- [ ] 独立 IoC 已声明 `pluginManagement` 仓库
+- [ ] 独立 IoC 的 `autoTakeover` 或手工 `taboo + relocate` 已配置
+- [ ] 注入目标有 `@Component/@Service/@Repository/@Controller` 等标记
+- [ ] 初始化逻辑放在 `@PostConstruct` / `@PostEnable`，不要放在 `init`
+- [ ] 测试按栈选择 `IocTestContext` / `@TabooLibIocTest` 或 TabooLib 自带测试方式
 
 ## References
 
-- Source code: `taboolib/module/database/database-ioc/`
-- Wiki: IoC container documentation
-- Related cards: `02_lifecycle.md` (@PostConstruct timing), `08_database.md` (repository pattern)
+- TabooLib 自带 IoC：`taboolib/module/database/`
+- 独立 IoC：`taboolib-ioc/README.md`、`taboolib-ioc-gradle-plugin/README.md`
+- Related cards: `02_lifecycle.md`, `08_database.md`, `14_testing.md`
 - Related recipes: `create_ioc_service.md`, `fix_ioc_injection_error.md`
