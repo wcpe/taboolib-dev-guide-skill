@@ -1,0 +1,44 @@
+{
+  "description": "TabooLib Dev Guide guardrails for Codex.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/guard-taboolib.mjs\"",
+            "commandWindows": "node \"%PLUGIN_ROOT%\\hooks\\guard-taboolib.mjs\"",
+            "statusMessage": "加载 TabooLib 开发约束"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/guard-taboolib.mjs\"",
+            "commandWindows": "node \"%PLUGIN_ROOT%\\hooks\\guard-taboolib.mjs\"",
+            "statusMessage": "检查 TabooLib 规则"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/guard-taboolib.mjs\"",
+            "commandWindows": "node \"%PLUGIN_ROOT%\\hooks\\guard-taboolib.mjs\"",
+            "statusMessage": "提示 TabooLib 交付检查"
+          }
+        ]
+      }
+    ]
+  }
+}

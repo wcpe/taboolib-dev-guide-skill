@@ -19,6 +19,24 @@ This skill complements existing TabooLib skills:
 - `taboolib-corelib-easyquery-persistence-standards` - Database persistence standards
 - `taboolib-corebridge-packet-standards` - CoreBridge packet integration
 
+## Plugin Tools
+
+When the plugin is installed, prefer these read-only MCP tools before loading large files manually:
+
+- `taboolib_guide_list` - List cards, recipes, examples, API maps, and checklists.
+- `taboolib_guide_read` - Read one guide document with path-traversal protection.
+- `taboolib_guide_search` - Search the guide and return file, line, and excerpt.
+- `taboolib_guide_check_snippet` - Check a Kotlin snippet for known TabooLib anti-patterns.
+- `taboolib_guide_inspect_project` - Read `build.gradle.kts`, `settings.gradle.kts`, and `gradle.properties` to detect TabooLib/Kotlin versions and modules.
+
+If MCP tools are unavailable, read the same files directly. MCP output is evidence, not authority: the user's project and verified TabooLib source still win.
+
+The plugin also ships Codex hooks:
+
+- `SessionStart` injects a short Evidence Policy reminder when a TabooLib project is detected.
+- `PreToolUse` blocks high-confidence `JavaPlugin` inheritance and warns about lifecycle overrides, main-thread IO, async Bukkit writes, raw `Material`, and manual log prefixes.
+- `PostToolUse` reminds you to run the QA checklist after editing TabooLib Kotlin code.
+
 ## Architecture Alignment
 
 This skill follows the architecture standards defined in `taboolib-bukkit-plugin-architecture-standards`. Key alignment points:
