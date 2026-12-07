@@ -1,6 +1,37 @@
 # TabooLib 开发指南
 
+这是 `taboolib-dev-guide` 插件的源码仓库。插件本体位于仓库根，Skill 正文位于 `skills/taboolib-dev-guide/`。
+
 面向 LLM 的 TabooLib Minecraft 插件开发手册。当用户基于 TabooLib 开发 Bukkit / Paper 插件时，AI 加载本 skill 后会按 `SKILL.md` 的路由规则匹配关键字（命令、配置、IoC、监听器、调度器、生命周期、数据库、箱子菜单、排错等），加载对应的 cards / recipes / examples / api-map，生成最小可编译代码。
+
+## 目录结构
+
+```text
+.
+├── plugin.json                         # 插件清单
+├── .codex-plugin/plugin.json           # Codex 兼容清单
+├── .claude-plugin/plugin.json          # Claude Code 兼容清单
+├── assets/                             # 插件图标
+└── skills/
+    └── taboolib-dev-guide/
+        ├── SKILL.md
+        ├── agents/openai.yaml
+        ├── cards/
+        ├── recipes/
+        ├── examples/
+        ├── api-map/
+        └── tests/
+```
+
+## 安装
+
+仓库根同时包含 `.codex-plugin/plugin.json` 与 `.claude-plugin/plugin.json`，可分别通过 Codex / Claude Code 插件市场安装；也可以将 `skills/taboolib-dev-guide/` 直接放入本地 skills 目录：
+
+```powershell
+Copy-Item -Recurse `
+  .\skills\taboolib-dev-guide `
+  "$env:USERPROFILE\.agents\skills\taboolib-dev-guide"
+```
 
 ## 配置：本地源码与 Wiki 路径（可选）
 

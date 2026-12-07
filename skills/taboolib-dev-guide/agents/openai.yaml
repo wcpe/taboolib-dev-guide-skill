@@ -1,0 +1,6 @@
+interface:
+  display_name: "TabooLib Dev Guide"
+  short_description: "TabooLib 插件开发指南"
+
+policy:
+  allow_implicit_invocation: true

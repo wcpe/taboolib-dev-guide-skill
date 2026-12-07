@@ -1,0 +1,40 @@
+{
+  "name": "taboolib-dev-guide",
+  "version": "0.2.0",
+  "description": "TabooLib Minecraft 插件开发指南与渐进式知识库。",
+  "author": {
+    "name": "wcpe",
+    "url": "https://github.com/wcpe"
+  },
+  "homepage": "https://github.com/wcpe/taboolib-dev-guide-skill",
+  "repository": "https://github.com/wcpe/taboolib-dev-guide-skill",
+  "keywords": [
+    "taboolib",
+    "minecraft",
+    "bukkit",
+    "paper",
+    "kotlin",
+    "skill"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "TabooLib Dev Guide",
+    "shortDescription": "TabooLib 插件开发指南",
+    "longDescription": "面向 Minecraft Bukkit/Paper 的 TabooLib 插件开发知识库与渐进式查询指南。",
+    "developerName": "wcpe",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "用 TabooLib 指南实现这个 Bukkit 插件功能。",
+      "排查这个 TabooLib 插件的生命周期与注入问题。",
+      "按 TabooLib 规范生成最小可编译代码。"
+    ],
+    "brandColor": "#2563EB",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/logo.svg"
+  }
+}
