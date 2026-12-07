@@ -9,8 +9,8 @@
 ## 前置条件
 
 - TabooLib 6.2.0+
-- 使用 `taboolib-ioc`（`top.wcpe.taboolib.ioc`）IOC 框架
 - JUnit 5
+- 先确认项目使用哪套 IoC：TabooLib 自带 `database-ioc` 或独立 `top.wcpe.taboolib.ioc`。测试方案不同，不能混用。
 
 ## 步骤
 
@@ -24,11 +24,13 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.8.1")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.8.1")
 
-    // taboolib-ioc 测试模块（按需选择）
-    testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-test:{version}")
-    testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-core:{version}")
-    testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-api:{version}")
-    testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-annotation:{version}")
+    // 独立 IoC 项目才加：top.wcpe.taboolib.ioc
+    // testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-test:{version}")
+    // testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-core:{version}")
+    // testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-api:{version}")
+    // testImplementation("top.wcpe.taboolib.ioc:taboolib-ioc-annotation:{version}")
+
+    // TabooLib 自带 database-ioc 项目不要引入上面的包；按项目现有测试方式。
 
     // MockBukkit（仅 Tier 3 集成测试需要）
     // testImplementation("com.github.seeseemelk:MockBukkit-v1.20:3.93.2")
@@ -45,7 +47,7 @@ tasks.withType<Test> {
 }
 ```
 
-### 2. 创建测试基类（可选）
+### 2. 创建测试基类（仅独立 IoC）
 
 ```kotlin
 package com.example.plugin.test
@@ -75,7 +77,7 @@ abstract class AbstractIocTest {
 }
 ```
 
-### 3. 编写 Service 层测试模板
+### 3. 编写 Service 层测试模板（仅独立 IoC）
 
 ```kotlin
 package com.example.plugin.service
@@ -172,7 +174,7 @@ class PlayerRepositoryTest {
 }
 ```
 
-### 5. 编写 MockBukkit 集成测试模板
+### 5. 编写 MockBukkit 集成测试模板（按需）
 
 ```kotlin
 package com.example.plugin.integration
@@ -241,8 +243,8 @@ class MyPluginIntegrationTest {
 ## Troubleshooting
 
 **问题: `NoClassDefFoundError: taboolib/common/TabooLib`**
-- 原因: Tier 1 测试不应依赖 TabooLib 运行时
-- 修复: 使用 `IocTestContext` 而非 `@TabooLibIocTest`
+- 原因: 纯 IoC 测试不应依赖 TabooLib 运行时，或测试依赖里混入了独立 IoC 的包
+- 修复: 纯容器测试使用 `top.wcpe.taboolib.ioc.IocTestContext`；需要完整生命周期时使用 `@TabooLibIocTest`，并补齐 TabooLib 测试依赖
 
 **问题: `MockBukkit` 测试报 `java.lang.UnsupportedOperationException`**
 - 原因: MockBukkit 未 mock 或版本不匹配

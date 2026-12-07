@@ -27,8 +27,8 @@ Load this card when:
 - 中文方法名
 - 拼音方法名
 - 数字编号（`test1` / `test_场景_1`）
-- Kotlin 反引号包裹的中文方法名（`fun `中文方法名`()`）
-- Kotlin 反引号包裹的英文自然语言方法名（`fun `some description`()`）
+- Kotlin 反引号包裹的中文方法名（``fun `中文方法名`()``）
+- Kotlin 反引号包裹的英文自然语言方法名（``fun `some description`()``）
 
 #### 1.2 必须使用 @DisplayName 描述中文语义
 
@@ -392,14 +392,16 @@ class PlayerServiceIntegrationTest {
 
 1. **beforeAll**: 创建 `TabooLibIocTestContext`，注册 components，推进生命周期
 2. **postProcessTestInstance**: 扫描测试类 `@IocAutowired` 字段，从容器注入
-3. **afterAll**: 调用 `shutdown()`（触发 @PreDestroy，推进 DISABLE）
+3. **afterAll**: 调用 `shutdown()`（触发 `@PreDestroy`，调用 `Plugin.onDisable()`，推进 DISABLE）
 
-生命周期推进顺序：
+生命周期推进顺序（源码 `TabooLibIocTestContext`）：
+```text
+register components → CONST → INIT → LOAD (Plugin.onLoad)
+→ initialize IoC → ENABLE (Plugin.onEnable + @PostEnable) → ACTIVE (Plugin.onActive)
+→ shutdown: @PreDestroy → Plugin.onDisable → DISABLE
 ```
-register components → CONST → INIT → LOAD → ENABLE (initialize IOC) → ACTIVE
-                                                    ↑
-                                          IOC 在 ENABLE 前完成初始化
-```
+
+注意：`@TabooLibIocTest` 会调用 `Plugin.onLoad/onEnable/onActive/onDisable`。如果测试的组件依赖这些回调，不要把项目里的重写逻辑删掉。
 
 ### @IocAutowired 注入规则
 

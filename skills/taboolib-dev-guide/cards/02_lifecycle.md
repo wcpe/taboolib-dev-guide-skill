@@ -14,64 +14,53 @@ TabooLib uses a 7-stage lifecycle system (CONST → INIT → LOAD → ENABLE →
 
 ## ⚠️ Critical Plugin Main Class Rules
 
-### 🚫 插件主类必须是 Kotlin `object`，不能是 `class`
+TabooLib 的主类基类是 `taboolib.common.platform.Plugin`（抽象类），由 `BukkitPlugin` 负责在 Bukkit 侧加载和转发生命周期。**不要继承 `org.bukkit.plugin.java.JavaPlugin`**，也**不要自己创建 `JavaPlugin` 子类**。
 
-**正确模式**:
-```kotlin
-import taboolib.common.platform.Plugin
+### ✅ 推荐：Kotlin `object` + `@Awake`
 
-object MyPlugin : Plugin()  // ✅ Kotlin object
-```
-
-**错误模式**:
-```kotlin
-// ❌ 不要使用 class
-class MyPlugin : Plugin()
-
-// ❌ 不要继承 JavaPlugin
-class MyPlugin : JavaPlugin()
-
-// ❌ 不要自己创建 JavaPlugin 子类
-class MyPlugin : org.bukkit.plugin.java.JavaPlugin()
-```
-
-**Why**: TabooLib 内部管理 `BukkitPlugin` 作为唯一的 `JavaPlugin` 入口点。你的插件主类应该是 Kotlin `object` 继承 `Plugin()`，而不是自己创建 `JavaPlugin` 实例。
-
-### 🚫 不要覆盖 `onEnable()` / `onDisable()`
-
-**正确模式**:
 ```kotlin
 import taboolib.common.LifeCycle
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Plugin
 
 object MyPlugin : Plugin() {
-    
+
     @Awake(LifeCycle.ENABLE)
-    fun enable() {  // ✅ 使用 @Awake
+    fun enable() {
         // 初始化逻辑
     }
-    
+
     @Awake(LifeCycle.DISABLE)
-    fun disable() {  // ✅ 使用 @Awake
+    fun disable() {
         // 清理逻辑
     }
 }
 ```
 
-**错误模式**:
+### ✅ 允许：重写 `Plugin` 的 `onLoad` / `onEnable` / `onActive` / `onDisable`
+
+`Plugin` 明确提供了这四个可重写方法，TabooLib 的 `PluginLifecycle` 会调用它们：
+
 ```kotlin
 object MyPlugin : Plugin() {
-    
-    override fun onEnable() {  // ❌ 不要覆盖 onEnable
-        // TabooLib 不会调用这个方法
-    }
-    
-    override fun onDisable() {  // ❌ 不要覆盖 onDisable
-        // TabooLib 不会调用这个方法
-    }
+    override fun onLoad() { /* LOAD */ }
+    override fun onEnable() { /* ENABLE */ }
+    override fun onActive() { /* ACTIVE */ }
+    override fun onDisable() { /* DISABLE */ }
 }
 ```
+
+选择建议：
+
+- 需要按生命周期分散多个入口、或不想让主类承担初始化细节时，优先 `@Awake`。
+- 需要覆盖插件级钩子、或与 `Plugin` 的默认行为对齐时，可以重写 `onLoad` / `onEnable` / `onActive` / `onDisable`。
+- 两者不要对同一阶段做重复初始化。
+
+### ⚠️ 用 `class` 还是 `object`
+
+- 常规插件主类推荐 `object`，便于全局单例访问。
+- `class MyPlugin : Plugin()` 语法上可编译，但必须有明确的实例化/持有方式；不要照抄成“无实例的 class”。
+- 真正禁止的是 `class MyPlugin : JavaPlugin()`。
 
 ### 🚫 获取插件实例：使用 `bukkitPlugin`，不要用 `BukkitPlugin.getInstance()`
 

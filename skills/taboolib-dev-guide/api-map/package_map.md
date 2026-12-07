@@ -39,17 +39,21 @@ taboolib {
 
 ---
 
-## IoC Container Packages (database-ioc module)
+## IoC Container Packages
 
 | Package | Purpose | Key Classes/Annotations |
 |---------|---------|------------------------|
-| `taboolib.expansion.ioc.annotation` | IoC annotations | `Component`, `Service`, `Repository`, `Resource`, `PostConstruct`, `PreDestroy` |
-| `taboolib.expansion.ioc.bean` | Bean management | `BeanContainer`, `BeanScope` |
-| `taboolib.expansion.ioc.scope` | Scope definitions | `SingletonScope`, `PrototypeScope`, `PlayerScope` |
+| `taboolib.expansion.ioc.annotation` | TabooLib 自带 database-ioc annotations | `Component`, `Service`, `Repository`, `Resource`, `PostConstruct`, `PreDestroy` |
+| `taboolib.expansion.ioc.bean` | TabooLib 自带 database-ioc bean management | `BeanContainer`, `BeanScope` |
+| `taboolib.expansion.ioc.scope` | TabooLib 自带 database-ioc scope definitions | `SingletonScope`, `PrototypeScope`, `PlayerScope` |
+| `top.wcpe.taboolib.ioc.annotation` | 独立 IoC annotations | `Component`, `Service`, `Repository`, `Controller`, `Inject`, `Named`, `Primary`, `PostConstruct`, `PostEnable`, `PreDestroy`, `Prototype`, `ThreadScope`, `RefreshScope`, `Configuration`, `Bean`, `Conditional*`, `Aspect` |
+| `top.wcpe.taboolib.ioc.bean` | 独立 IoC bean management | `BeanContainer`, `BeanScope`, `BeanPostProcessor` |
+| `top.wcpe.taboolib.ioc.aop` | 独立 IoC AOP | `AdvisorRegistry`, `AopProxyFactory`, `AspectScanner` |
+| `top.wcpe.taboolib.ioc.test` | 独立 IoC test support | `TabooLibIocTest`, `TabooLibIocTestContext`, `IocAutowired` |
 
 **Verification**: `grep -r "import taboolib.expansion.ioc" src/`
 
-**⚠️ CRITICAL**: Requires `database-ioc` module and `relocate` configuration.
+**⚠️ CRITICAL**: `taboolib.expansion.ioc.*` 与 `top.wcpe.taboolib.ioc.*` 是两套互不兼容的容器；先看项目 import，再选其中一套。
 
 ---
 

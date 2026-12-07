@@ -44,21 +44,58 @@
 
 ---
 
-## IoC Annotations (database-ioc module)
+## IoC Annotations
 
-| Annotation | Package | Parameters | Usage |
-|------------|---------|------------|-------|
-| `@Component` | `taboolib.expansion.ioc.annotation` | `scope: BeanScope = SINGLETON` | Mark class as IoC bean |
-| `@Service` | `taboolib.expansion.ioc.annotation` | `scope: BeanScope = SINGLETON` | Alias for @Component (service layer) |
-| `@Repository` | `taboolib.expansion.ioc.annotation` | `scope: BeanScope = SINGLETON` | Alias for @Component (repository layer) |
-| `@Controller` | `taboolib.expansion.ioc.annotation` | `scope: BeanScope = SINGLETON` | Alias for @Component (controller layer) |
-| `@Resource` | `taboolib.expansion.ioc.annotation` | None | Field-level dependency injection |
-| `@PostConstruct` | `taboolib.expansion.ioc.annotation` | None | Callback after bean initialization |
-| `@PreDestroy` | `taboolib.expansion.ioc.annotation` | None | Callback before bean destruction (SINGLETON/PLAYER only) |
+TabooLib 生态有两套互不兼容的 IoC，先看项目 import 再选：
 
-**Verification**: `grep -r "@Component" src/` to find existing beans.
+### TabooLib 自带 `database-ioc`
 
-**⚠️ CRITICAL**: IoC requires `database-ioc` module and `relocate` configuration in build.gradle.kts.
+| Annotation | Package | Usage |
+|---|---|---|
+| `@Component` | `taboolib.expansion.ioc.annotation` | Mark class as bean |
+| `@Service` | `taboolib.expansion.ioc.annotation` | Service alias |
+| `@Repository` | `taboolib.expansion.ioc.annotation` | Repository alias |
+| `@Resource` | `taboolib.expansion.ioc.annotation` | Field injection |
+| `@PostConstruct` | `taboolib.expansion.ioc.annotation` | After injection |
+| `@PreDestroy` | `taboolib.expansion.ioc.annotation` | Before destruction (scope-dependent) |
+
+Install with:
+
+```kotlin
+import io.izzel.taboolib.gradle.IOC
+taboolib { env { install(IOC) } }
+```
+
+### Independent `top.wcpe.taboolib.ioc`
+
+| Annotation | Package | Usage |
+|---|---|---|
+| `@Component` | `top.wcpe.taboolib.ioc.annotation` | Mark class as bean |
+| `@Service` | `top.wcpe.taboolib.ioc.annotation` | Service stereotype |
+| `@Repository` | `top.wcpe.taboolib.ioc.annotation` | Repository stereotype |
+| `@Controller` | `top.wcpe.taboolib.ioc.annotation` | Controller stereotype |
+| `@Inject` | `top.wcpe.taboolib.ioc.annotation` | Constructor / field / method injection |
+| `@Named` | `top.wcpe.taboolib.ioc.annotation` | Name-qualified bean |
+| `@Primary` | `top.wcpe.taboolib.ioc.annotation` | Primary candidate |
+| `@PostConstruct` | `top.wcpe.taboolib.ioc.annotation` | After injection |
+| `@PostEnable` | `top.wcpe.taboolib.ioc.annotation` | After ENABLE |
+| `@PreDestroy` | `top.wcpe.taboolib.ioc.annotation` | Before destruction |
+| `@Prototype` | `top.wcpe.taboolib.ioc.annotation` | Prototype scope |
+| `@ThreadScope` | `top.wcpe.taboolib.ioc.annotation` | Thread scope |
+| `@RefreshScope` | `top.wcpe.taboolib.ioc.annotation` | Refreshable scope |
+| `@Configuration` | `top.wcpe.taboolib.ioc.annotation` | Java config class |
+| `@Bean` | `top.wcpe.taboolib.ioc.annotation` | Bean factory method |
+| `@Conditional*` | `top.wcpe.taboolib.ioc.annotation` | Conditional assembly |
+| `@Aspect` / `@Before` / `@After` / `@Around` | `top.wcpe.taboolib.ioc.annotation` | AOP |
+
+Install with the `top.wcpe.taboolib.ioc` Gradle plugin, or:
+
+```kotlin
+dependencies { taboo("top.wcpe.taboolib.ioc:taboolib-ioc:<version>") }
+taboolib { relocate("top.wcpe.taboolib.ioc", "${project.group}.ioc") }
+```
+
+**Never mix the two annotation packages in one project.**
 
 ---
 

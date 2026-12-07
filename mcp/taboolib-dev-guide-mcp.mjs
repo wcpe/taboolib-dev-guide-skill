@@ -222,10 +222,10 @@ function checkSnippet(args) {
 
   for (const entry of entries) {
     if (/(?::\s*JavaPlugin\s*\(|\bextends\s+JavaPlugin\b)/.test(entry.code)) {
-      add('TBL-PLUGIN-JAVAPLUGIN', 'ERROR', 'TabooLib 插件主类不应继承 JavaPlugin/Plugin，应使用 Kotlin object 与 @Awake。', entry)
+      add('TBL-PLUGIN-JAVAPLUGIN', 'ERROR', 'TabooLib 插件主类不应继承 JavaPlugin；应继承 taboolib.common.platform.Plugin。', entry)
     }
     if (/override\s+fun\s+on(?:Enable|Disable)\s*\(/.test(entry.code)) {
-      add('TBL-LIFECYCLE-ONENABLE', 'WARN', '不要覆盖 onEnable/onDisable，应使用 @Awake(LifeCycle.ENABLE/DISABLE)。', entry)
+      add('TBL-LIFECYCLE-ONENABLE', 'WARN', 'onEnable/onDisable 重写是允许的；不要与 @Awake(LifeCycle.ENABLE/DISABLE) 对同一阶段重复初始化。', entry)
     }
     if (/\bMaterial\.[A-Z][A-Z0-9_]*\b/.test(entry.code) && !/XMaterial/.test(entry.raw)) {
       add('TBL-MENU-RAW-MATERIAL', 'WARN', '菜单/物品代码应使用 XMaterial，避免直接使用 org.bukkit.Material。', entry)
