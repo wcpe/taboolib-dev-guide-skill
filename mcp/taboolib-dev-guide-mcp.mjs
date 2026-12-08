@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const guideRoot = join(pluginRoot, 'skills', 'taboolib-dev-guide')
-const serverInfo = { name: 'taboolib-dev-guide', version: '0.3.0' }
+const serverInfo = { name: 'taboolib-dev-guide', version: '0.4.0' }
 
 const COLLECTIONS = {
   cards: { dir: 'cards', ext: '.md', label: '知识卡' },

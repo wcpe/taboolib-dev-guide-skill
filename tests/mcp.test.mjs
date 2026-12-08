@@ -80,7 +80,7 @@ test('MCP initialize and tools/list work from the configured server path', async
     clientInfo: { name: 'taboolib-dev-guide-test', version: '0.0.0' }
   })
   assert.equal(init.serverInfo.name, 'taboolib-dev-guide')
-  assert.equal(init.serverInfo.version, '0.3.0')
+  assert.equal(init.serverInfo.version, '0.4.0')
 
   const tools = await client.request('tools/list')
   const names = new Set(tools.tools.map((tool) => tool.name))
