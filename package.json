@@ -7,8 +7,10 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node tests/plugin-smoke.mjs",
-    "test:mcp": "node tests/mcp-smoke.mjs",
-    "test:hooks": "node tests/hook-smoke.mjs"
+    "test": "node --test tests/manifests.test.mjs tests/hooks.test.mjs tests/mcp.test.mjs",
+    "test:manifests": "node --test tests/manifests.test.mjs",
+    "test:mcp": "node --test tests/mcp.test.mjs",
+    "test:hooks": "node --test tests/hooks.test.mjs",
+    "test:smoke": "node tests/plugin-smoke.mjs"
   }
 }

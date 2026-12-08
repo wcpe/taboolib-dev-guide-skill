@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "taboolib-dev-guide": {
+      "command": "node",
+      "args": [
+        "./mcp/taboolib-dev-guide-mcp.mjs"
+      ],
+      "cwd": "."
+    }
+  }
+}

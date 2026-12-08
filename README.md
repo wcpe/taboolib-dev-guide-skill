@@ -1,6 +1,6 @@
 # TabooLib 开发指南
 
-这是 `taboolib-dev-guide` 插件的源码仓库。插件本体位于仓库根，Skill 正文位于 `skills/taboolib-dev-guide/`，并附带只读 MCP Server 与 Codex Hooks。
+这是 `taboolib-dev-guide` 插件的源码仓库。插件本体位于仓库根，Skill 正文位于 `skills/taboolib-dev-guide/`，并附带只读 MCP Server 与 Claude Code / Codex / Devin Hooks。
 
 面向 LLM 的 TabooLib Minecraft 插件开发手册。当用户基于 TabooLib 开发 Bukkit / Paper 插件时，AI 加载本 skill 后会按 `SKILL.md` 的路由规则匹配关键字（命令、配置、IoC、监听器、调度器、生命周期、数据库、箱子菜单、排错等），加载对应的 cards / recipes / examples / api-map，生成最小可编译代码。
 
@@ -11,11 +11,18 @@
 ├── plugin.json                         # 插件清单
 ├── .codex-plugin/plugin.json           # Codex 兼容清单
 ├── .claude-plugin/plugin.json          # Claude Code 兼容清单
+├── .devin-plugin/plugin.json           # Devin 兼容清单（内联 MCP）
 ├── assets/                             # 插件图标
 ├── mcp/                                # 只读 MCP Server
 ├── mcp.json                            # portable MCP 配置
-├── .mcp.json                           # Codex 兼容 MCP 配置
-├── hooks/                              # Codex Hooks 与规则护栏
+├── .mcp.json                           # Claude Code / 旧版兼容 MCP 配置
+├── .codex-mcp.json                     # Codex MCP 配置
+├── hooks.json                          # Devin Hook 配置
+├── hooks/
+│   ├── hooks.json                      # Claude Code Hook 配置
+│   ├── codex.json                      # Codex Hook 配置
+│   ├── run-hook.mjs                    # 跨宿主启动器
+│   └── guard-taboolib.mjs              # 规则护栏
 ├── tests/                              # 插件烟测
 ├── package.json
 └── skills/
@@ -46,12 +53,14 @@
 - `SessionStart`：检测到 TabooLib 项目时注入 Evidence Policy 提醒。
 - `PreToolUse`：硬拦截 `JavaPlugin` 继承，软提醒生命周期覆盖、主线程 IO、异步 Bukkit 写、直接 `Material` 和日志前缀拼接。
 - `PostToolUse`：修改 TabooLib Kotlin 代码后提醒运行 QA 与编译检查。
+- 三端 matcher 统一覆盖 `apply_patch` / `Edit` / `Write` / `MultiEdit` / `edit` / `write` / `str_replace_editor` / `replace`；Devin 硬拦额外返回 `decision: block` 与退出码 2。
+- 所有 Hook 经 `hooks/run-hook.mjs` 启动；输入异常、找不到 Node 或目标脚本时静默放行（fail-open）。
 
-插件安装后，Codex 会在 `/hooks` 中要求审核并信任 Hooks；更新 Hook 脚本后需要重新审核。运行 MCP/Hooks 需要本机有 Node.js 18+。
+插件安装后，Codex 会在 `/hooks` 中要求审核并信任 Hooks；Claude Code / Devin 更新 Hook 脚本后需要新开会话使其重新加载。运行 MCP/Hooks 需要本机有 Node.js 18+。
 
 ## 安装
 
-仓库根同时包含 `.codex-plugin/plugin.json` 与 `.claude-plugin/plugin.json`，可分别通过 Codex / Claude Code 插件市场安装；也可以将 `skills/taboolib-dev-guide/` 直接放入本地 skills 目录：
+仓库根同时包含根 `plugin.json`、`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json` 与 `.devin-plugin/plugin.json`，可分别通过 Codex / Claude Code / Devin 插件入口安装。Devin 使用 `.devin-plugin/plugin.json` 加载技能和内联 MCP，并通过根目录 `hooks.json` 启用护栏。也可以将 `skills/taboolib-dev-guide/` 直接放入本地 skills 目录：
 
 ```powershell
 Copy-Item -Recurse `
@@ -62,10 +71,11 @@ Copy-Item -Recurse `
 ## 测试
 
 ```powershell
+node --test .\tests\manifests.test.mjs .\tests\hooks.test.mjs .\tests\mcp.test.mjs
 node .\tests\plugin-smoke.mjs
 ```
 
-该命令会校验插件清单、MCP Server、Hooks 与 Skill 基础结构。
+第一条命令校验四端清单与路径一致性、Hook smoke、MCP initialize / tools list；第二条保留原有扩展烟测。
 
 ## 配置：本地源码与 Wiki 路径（可选）
 

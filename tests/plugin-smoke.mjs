@@ -42,7 +42,20 @@ if (`${rootManifest.name}:${skillName}`.length <= 64) {
   fail('plugin:skill identity exceeds 64 characters')
 }
 
-for (const relative of ['assets/icon.svg', 'assets/logo.svg', 'hooks/hooks.json', 'mcp.json', '.mcp.json', 'mcp/taboolib-dev-guide-mcp.mjs', 'hooks/guard-taboolib.mjs']) {
+for (const relative of [
+  'assets/icon.svg',
+  'assets/logo.svg',
+  '.devin-plugin/plugin.json',
+  'hooks.json',
+  'hooks/hooks.json',
+  'hooks/codex.json',
+  'hooks/run-hook.mjs',
+  'mcp.json',
+  '.mcp.json',
+  '.codex-mcp.json',
+  'mcp/taboolib-dev-guide-mcp.mjs',
+  'hooks/guard-taboolib.mjs'
+]) {
   if (existsSync(join(root, relative)) && statSync(join(root, relative)).isFile()) {
     pass(`file exists: ${relative}`)
   } else {
@@ -60,18 +73,20 @@ if (portableServer?.type === 'stdio' && compatServer?.command === portableServer
   fail('MCP configs are missing or inconsistent')
 }
 
-if (codexManifest.mcpServers === './.mcp.json' && codexManifest.hooks === './hooks/hooks.json') {
+if (codexManifest.mcpServers === './.codex-mcp.json' && codexManifest.hooks === './hooks/codex.json') {
   pass('Codex manifest points to MCP and hooks configs')
 } else {
   fail('Codex manifest missing mcpServers/hooks paths')
 }
 
-const hooks = readJson('hooks/hooks.json')
-for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse']) {
-  if (Array.isArray(hooks.hooks?.[event]) && hooks.hooks[event].length > 0) {
-    pass(`hook registered: ${event}`)
-  } else {
-    fail(`hook missing: ${event}`)
+const hookConfigs = [readJson('hooks/hooks.json').hooks, readJson('hooks/codex.json').hooks, readJson('hooks.json')]
+for (const [index, hooks] of hookConfigs.entries()) {
+  for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse']) {
+    if (Array.isArray(hooks?.[event]) && hooks[event].length > 0) {
+      pass(`hook config ${index + 1} registered: ${event}`)
+    } else {
+      fail(`hook config ${index + 1} missing: ${event}`)
+    }
   }
 }
 

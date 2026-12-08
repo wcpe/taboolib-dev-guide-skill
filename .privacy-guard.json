@@ -1,0 +1,9 @@
+{
+  "allow": [
+    {
+      "path": "hooks/hooks.json",
+      "rule": "smb-share-path",
+      "reason": "历史版本 commandWindows 中的 Windows 路径分隔符"
+    }
+  ]
+}

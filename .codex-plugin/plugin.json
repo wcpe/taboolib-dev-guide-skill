@@ -8,6 +8,7 @@
   },
   "homepage": "https://github.com/wcpe/taboolib-dev-guide-skill",
   "repository": "https://github.com/wcpe/taboolib-dev-guide-skill",
+  "license": "MIT",
   "keywords": [
     "taboolib",
     "minecraft",
@@ -17,8 +18,8 @@
     "skill"
   ],
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.codex-mcp.json",
+  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "TabooLib Dev Guide",
     "shortDescription": "TabooLib 插件开发指南",

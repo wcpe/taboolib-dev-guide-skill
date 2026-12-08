@@ -3,9 +3,43 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 const GUIDE_ROOT = 'skills/taboolib-dev-guide'
+const WRITE_TOOLS = /^(apply_patch|Edit|Write|MultiEdit|edit|write|str_replace_editor|replace)$/i
 
 function output(payload) {
   process.stdout.write(JSON.stringify(payload) + '\n')
+}
+
+function hostName() {
+  const index = process.argv.indexOf('--host')
+  return (index >= 0 ? process.argv[index + 1] : '') || process.env.AGENT_HOOK_HOST || ''
+}
+
+function eventName(input) {
+  return String(input.hook_event_name || input.hookEventName || input.event_name || input.event || '')
+}
+
+function toolName(input) {
+  return String(input.tool_name || input.toolName || input.toolCall?.name || input.tool?.name || '')
+}
+
+function toolInputOf(input) {
+  return input.tool_input || input.toolInput || input.toolCall?.args || input.tool?.input || {}
+}
+
+function projectCwd(input) {
+  const candidates = [
+    input.cwd,
+    input.project_dir,
+    input.projectDir,
+    input.workspacePaths?.[0],
+    process.env.DEVIN_PROJECT_DIR,
+    process.env.CLAUDE_PROJECT_DIR,
+    process.env.CODEX_PROJECT_DIR
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim() && existsSync(candidate)) return resolve(candidate)
+  }
+  return process.cwd()
 }
 
 function readInput() {
@@ -55,10 +89,18 @@ function isTabooLibProject(cwd) {
 
 function extractAddedText(toolInput) {
   const input = toolInput || {}
-  const command = typeof input.command === 'string' ? input.command : ''
+  const command = Array.isArray(input.command)
+    ? input.command.join('\n')
+    : typeof input.command === 'string'
+      ? input.command
+      : ''
+  const patch = [input.patch, input.diff, input.input, command].find(
+    (value) => typeof value === 'string' && value.includes('*** Begin Patch')
+  )
+  const patchText = patch || (command.split(/\r?\n/).some((line) => /^\+\s*/.test(line)) ? command : '')
 
-  if (command.includes('*** Begin Patch') || command.split(/\r?\n/).some((line) => /^\+\s*/.test(line))) {
-    return command
+  if (patchText) {
+    return patchText
       .split(/\r?\n/)
       .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
       .map((line) => line.slice(1))
@@ -66,11 +108,18 @@ function extractAddedText(toolInput) {
   }
 
   const parts = []
-  if (typeof input.content === 'string') parts.push(input.content)
-  if (typeof input.new_string === 'string') parts.push(input.new_string)
+  for (const key of ['content', 'new_string', 'newString', 'new_str', 'newText', 'new_text', 'new_source', 'file_text']) {
+    if (typeof input[key] === 'string') parts.push(input[key])
+  }
   if (Array.isArray(input.edits)) {
     for (const edit of input.edits) {
-      if (edit && typeof edit.new_string === 'string') parts.push(edit.new_string)
+      if (!edit || typeof edit !== 'object') continue
+      for (const key of ['new_string', 'newString', 'new_str', 'newText', 'new_text', 'new_source', 'content', 'file_text']) {
+        if (typeof edit[key] === 'string') {
+          parts.push(edit[key])
+          break
+        }
+      }
     }
   }
   return parts.join('\n')
@@ -78,8 +127,17 @@ function extractAddedText(toolInput) {
 
 function extractFilePath(toolInput) {
   const input = toolInput || {}
-  if (typeof input.file_path === 'string' && input.file_path) return input.file_path
-  if (typeof input.path === 'string' && input.path) return input.path
+  for (const key of ['file_path', 'filePath', 'path', 'filename', 'file', 'target_file']) {
+    if (typeof input[key] === 'string' && input[key]) return input[key]
+  }
+  if (Array.isArray(input.edits)) {
+    const edit = input.edits.find((item) => item && typeof item === 'object')
+    if (edit) {
+      for (const key of ['file_path', 'filePath', 'path', 'filename', 'file', 'target_file']) {
+        if (typeof edit[key] === 'string' && edit[key]) return edit[key]
+      }
+    }
+  }
 
   const command = typeof input.command === 'string' ? input.command : ''
   const match = command.match(/^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/m)
@@ -139,7 +197,7 @@ function detectWarnings(text) {
 }
 
 function sessionStart(input) {
-  if (!isTabooLibProject(input.cwd)) return
+  if (!isTabooLibProject(projectCwd(input))) return
   output({
     hookSpecificOutput: {
       hookEventName: 'SessionStart',
@@ -150,19 +208,32 @@ function sessionStart(input) {
   })
 }
 
-function preToolUse(input) {
-  const text = extractAddedText(input.tool_input)
+function deny(reason, host) {
+  const payload = {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: reason
+    }
+  }
+  if (host === 'devin') {
+    payload.decision = 'block'
+    payload.reason = reason
+    process.exitCode = 2
+  }
+  output(payload)
+}
+
+function preToolUse(input, host) {
+  const tool = toolName(input)
+  if (tool && !WRITE_TOOLS.test(tool)) return
+
+  const text = extractAddedText(toolInputOf(input))
   if (!text.trim()) return
 
   const hard = detectHardIssues(text)
   if (hard.length > 0) {
-    output({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason: hard.join('\n')
-      }
-    })
+    deny(hard.join('\n'), host)
     return
   }
 
@@ -178,8 +249,12 @@ function preToolUse(input) {
 }
 
 function postToolUse(input) {
-  const filePath = extractFilePath(input.tool_input)
-  const text = extractAddedText(input.tool_input)
+  const tool = toolName(input)
+  if (tool && !WRITE_TOOLS.test(tool)) return
+
+  const toolInput = toolInputOf(input)
+  const filePath = extractFilePath(toolInput)
+  const text = extractAddedText(toolInput)
   const isKotlin = /\.kt(?:\b|$)/.test(filePath)
   const looksLikeTabooLib = /taboolib/i.test(text) || /[\\/]src[\\/]main[\\/]kotlin[\\/]/.test(filePath)
   if (!isKotlin || !looksLikeTabooLib) return
@@ -196,10 +271,15 @@ function postToolUse(input) {
 
 async function main() {
   const input = await readInput()
-  const event = input.hook_event_name
+  if (!input || typeof input !== 'object') return
+
+  const host = hostName()
+  if (host === 'claude' && process.env.DEVIN_PLUGIN_ROOT) return
+
+  const event = eventName(input)
 
   if (event === 'SessionStart') sessionStart(input)
-  else if (event === 'PreToolUse') preToolUse(input)
+  else if (event === 'PreToolUse') preToolUse(input, host)
   else if (event === 'PostToolUse') postToolUse(input)
 }
 

@@ -9,6 +9,7 @@
   },
   "homepage": "https://github.com/wcpe/taboolib-dev-guide-skill",
   "repository": "https://github.com/wcpe/taboolib-dev-guide-skill",
+  "license": "MIT",
   "keywords": [
     "taboolib",
     "minecraft",
