@@ -58,10 +58,15 @@ boolean("flag") { }
 | `submit()` | Schedule task | `async: Boolean = false`, `delay: Long = 0`, `period: Long = 0` |
 | `submitAsync()` | Schedule async task | `delay: Long = 0`, `period: Long = 0` |
 | `submitChain()` | Sequential async operations | Builder block |
+| `submitEntityOwned()` | Run on the entity's owning lane (Folia entity scheduler / Paper main thread) | `entity`, `delay`, `period`, `onRetired`, block |
+| `submitLocationOwned()` | Run on the location's owning region (Folia region scheduler / Paper main thread) | `location`, `delay`, `period`, block |
+| `supplyEntityOwned()` | `CompletableFuture<T>` on the entity's owning lane | `entity`, `action` |
+| `supplyLocationOwned()` | `CompletableFuture<T>` on the location's owning region | `location`, `action` |
+| `isGlobalThread` | Folia: only global tick thread; Paper: main thread | property |
 
 **Usage**:
 ```kotlin
-// Sync task
+// Global-lane task: Paper main thread / Folia global region thread
 submit { }
 
 // Async task
@@ -78,6 +83,10 @@ submitChain {
     async { }
     sync { }
 }
+
+// Folia-safe entity/position work (Paper: main thread)
+submitEntityOwned(player) { player.inventory.addItem(item) }
+submitLocationOwned(location) { world.getBlockAt(x, y, z).type = material }
 ```
 
 **Verification**: `grep -r "submit" src/`
@@ -91,7 +100,9 @@ submitChain {
 |-------------------|---------|---------|
 | `pluginId` | Get plugin ID | `String` |
 | `pluginVersion` | Get plugin version | `String` |
-| `isPrimaryThread` | Check if main thread | `Boolean` |
+| `isPrimaryThread` | Paper: main thread; Folia: any region/global tick thread (NOT ownership) | `Boolean` |
+| `isGlobalThread` | Paper: main thread; Folia: only global tick thread | `Boolean` |
+| `schedulerService` | Platform scheduler service (nullable; Bukkit only) | `PlatformScheduler?` |
 
 **Bukkit-specific** (Package: `taboolib.platform.util`):
 | Property | Purpose | Returns |

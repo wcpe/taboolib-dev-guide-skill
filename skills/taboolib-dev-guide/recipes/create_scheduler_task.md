@@ -9,7 +9,8 @@
 ## Required Checks
 
 - [ ] Verify task should run in ACTIVE lifecycle (not ENABLE)
-- [ ] Determine if task should be async (IO) or sync (Bukkit API)
+- [ ] Determine if task should be async (IO), global (global state), or owned (entity/position)
+- [ ] If Folia and the task touches entities/blocks, read `../cards/15_folia_threading.md`
 - [ ] Check if periodic task needs cancellation on disable
 
 ## Implementation Steps
@@ -24,6 +25,8 @@ import taboolib.common.LifeCycle
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Schedule
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.common.platform.PlatformTask
 
 object SchedulerManager {
@@ -48,12 +51,14 @@ object SchedulerManager {
         autoSaveTask?.cancel()
     }
     
-    // Declarative periodic task
+    // Declarative periodic task (global lane; global state only on Folia)
     @Schedule(period = 20, async = false)
     fun updateScoreboard() {
-        // Runs every second on main thread
+        // Runs every second on the global lane
         onlinePlayers.forEach { player ->
-            updatePlayerScoreboard(player)
+            submitEntityOwned(player) {
+                updatePlayerScoreboard(player)
+            }
         }
     }
 }
@@ -67,8 +72,8 @@ fun loadPlayerDataAsync(player: Player) {
         // Step 1: Load from database (async)
         val data = database.loadPlayerData(player.uniqueId)
         
-        // Step 2: Apply to player (main thread)
-        submit(async = false) {
+        // Step 2: Apply to player (entity-owned on Folia; main thread on Paper)
+        submitEntityOwned(player) {
             player.sendMessage("Welcome back!")
             player.inventory.addItem(data.items)
         }
@@ -80,18 +85,26 @@ fun loadPlayerDataAsync(player: Player) {
 
 ```kotlin
 import taboolib.common.platform.function.submitChain
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.supplyEntityOwned
 
 fun processTransaction(player: Player, amount: Int) {
     submitChain {
         // Step 1: Async database query
         val balance = database.getBalance(player.uniqueId)
         
-        // Step 2: Main thread validation
-        sync {
+        // Step 2: Entity-owned validation (do not use sync for entity state on Folia)
+        val allowed = supplyEntityOwned(player) {
             if (balance < amount) {
                 player.sendMessage("§cInsufficient balance!")
-                return@submitChain  // Exit chain
+                false
+            } else {
+                player.sendMessage("§eProcessing transaction...")
+                true
             }
+        }.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        if (!allowed) {
+            return@submitChain
         }
         
         // Step 3: Async database update
@@ -99,8 +112,8 @@ fun processTransaction(player: Player, amount: Int) {
             database.deductBalance(player.uniqueId, amount)
         }
         
-        // Step 4: Main thread confirmation
-        sync {
+        // Step 4: Entity-owned confirmation
+        submitEntityOwned(player) {
             player.sendMessage("§aPurchase successful!")
         }
     }
@@ -117,4 +130,5 @@ fun processTransaction(player: Player, amount: Int) {
 ## References
 
 - Card: `07_scheduler.md`
+- Folia: `15_folia_threading.md`
 - Related cards: `02_lifecycle.md` (ACTIVE timing)

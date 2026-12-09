@@ -1,6 +1,6 @@
 ---
 name: taboolib-dev-guide
-description: LLM-first progressive query development handbook for TabooLib Minecraft plugin development. Use when creating or modifying TabooLib-based Bukkit/Paper plugins involving commands, config, IOC, listeners, scheduler, database, i18n, or troubleshooting lifecycle/injection errors. Guides task routing, prevents API hallucination, enables minimal compilable code generation matching user's project style.
+description: LLM-first progressive query development handbook for TabooLib Minecraft plugin development. Use when creating or modifying TabooLib-based Bukkit/Paper/Folia plugins involving commands, config, IOC, listeners, scheduler, database, i18n, Folia thread ownership, or troubleshooting lifecycle/injection/thread errors. Guides task routing, prevents API hallucination, enables minimal compilable code generation matching user's project style.
 ---
 
 # TabooLib Development Guide
@@ -55,8 +55,9 @@ This skill follows the architecture standards defined in `taboolib-bukkit-plugin
 - ✅ Permission message rules for Paper servers
 
 ### Thread Safety Model
-- ✅ 主线程禁止 DB/Redis/HTTP/文件 IO/阻塞等待
+- ✅ Paper 主线程 / Folia 全局区域线程禁止 DB/Redis/HTTP/文件 IO/阻塞等待
 - ✅ 异步线程禁止 Bukkit API 写操作
+- ✅ Folia 实体/方块/区块操作必须走归属执行，不能用 `isPrimaryThread` 或普通 `submit` 判断
 - ✅ Placeholder/HUD 热路径禁止同步回源
 - ✅ ENABLE 生命周期启动准备例外（数据库初始化）
 - ✅ 入口点线程规则表（命令/事件/GUI/Placeholder）
@@ -148,6 +149,7 @@ When user mentions these keywords, load corresponding cards and recipes:
 | IOC, Inject, Component, Bean, 注入失败 | `05_ioc.md` | `create_ioc_service.md`, `fix_ioc_injection_error.md` |
 | listener, event, 事件监听 | `06_listener.md` | `create_listener.md` |
 | scheduler, async, 延迟, 定时任务 | `07_scheduler.md` | `create_scheduler_task.md` |
+| Folia, 区域线程, region, entity owned, 归属执行, isGlobalThread, submitEntityOwned, submitLocationOwned, PlatformScheduler, FoliaScope, 多区域, 跨区传送 | `15_folia_threading.md`, `07_scheduler.md` | - |
 | database, EasyQuery, repository, DAO, 数据库 | `08_database.md` | `create_database_module.md` |
 | enable, disable, Awake, 生命周期 | `02_lifecycle.md` | `fix_lifecycle_error.md` |
 | error, 报错, 启动失败, No bean found, ClassNotFound | `10_troubleshooting.md` | `fix_ioc_injection_error.md`, `fix_lifecycle_error.md` |
@@ -156,7 +158,7 @@ When user mentions these keywords, load corresponding cards and recipes:
 | 项目搭建, Gradle, 依赖 | `01_project_setup.md` | - |
 | nmsProxy, NMS, 跨版本, ASM转译, NMS代理 | `12_nms_proxy.md` | `create_nms_proxy.md` |
 | Incision, 字节码织入, bytecode, @Surgeon, @Lead, @Trail, @Splice, ASM Weaving | `13_incision.md` | `create_incision_advice.md` |
-| test, 测试, 单元测试, 集成测试, junit, mock, IocTestContext, TabooLibIocTest, IocAutowired, submitAsync, 调度器测试, PlatformExecutor, PlatformIO, 日志测试, @Config测试, 命令测试, 监听器测试, @SubscribeEvent, MockBukkit, 数据工厂 | `14_testing.md` | `setup_testing.md` |
+| test, 测试, 单元测试, 集成测试, junit, mock, IocTestContext, TabooLibIocTest, IocAutowired, submitAsync, 调度器测试, PlatformExecutor, PlatformIO, PlatformScheduler, 日志测试, @Config测试, 命令测试, 监听器测试, @SubscribeEvent, MockBukkit, 数据工厂 | `14_testing.md` | `setup_testing.md` |
 
 **Multi-keyword tasks**: Load all relevant cards, prioritize by task type (setup → lifecycle → implementation → troubleshooting).
 
@@ -320,12 +322,15 @@ val reload = subCommand {
 
 ✅ **CORRECT**: Use async scheduler for IO
 ```kotlin
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+
 @CommandBody
 val reload = subCommand {
     execute<ProxyCommandSender> { sender, _, _ ->
         submit(async = true) {
             val result = database.query("SELECT * FROM players")
-            submit(async = false) {  // ← Back to main thread for Bukkit API
+            submitEntityOwned(sender) {  // ← Entity-owned on Folia; main thread on Paper
                 sender.sendMessage("Done: ${result.size} players")
             }
         }
@@ -406,11 +411,13 @@ Bukkit.getScheduler().runTaskAsynchronously(plugin) { /* ... */ }
 submitAsync { /* ... */ }
 ```
 
-✅ **CORRECT**: Use TabooLib scheduler consistently
+✅ **CORRECT**: Use TabooLib scheduler consistently, and pick the lane by state ownership
 ```kotlin
 submit(async = true) { /* ... */ }
 submit(async = true, delay = 20) { /* ... */ }
 submitAsync { /* ... */ }  // ← Equivalent to submit(async = true)
+submitEntityOwned(entity) { /* ... */ }  // Folia entity state
+submitLocationOwned(location) { /* ... */ }  // Folia block/region state
 ```
 
 ### 7. Fake API Examples
@@ -428,7 +435,29 @@ config.reload()  // ← Configuration.reload()
 Bukkit.getPlayer(uuid)  // ← Standard Bukkit API
 ```
 
-### 8. 日志内容手动拼接插件前缀
+### 8. Folia 用 `isPrimaryThread` 判断归属
+❌ **WRONG**: Treating any Folia tick thread as owning entity/region state
+```kotlin
+if (isPrimaryThread) {
+    player.teleport(location)        // ← Region thread may not own this player
+    world.getBlockAt(x, y, z).type = material  // ← Wrong region
+}
+```
+
+✅ **CORRECT**: Use global ownership and owned execution for their respective state
+```kotlin
+if (isGlobalThread) {
+    // Global state only: online players, scoreboards, registries
+}
+submitEntityOwned(player) {
+    player.teleport(location)
+}
+submitLocationOwned(location) {
+    world.getBlockAt(x, y, z).type = material
+}
+```
+
+### 9. 日志内容手动拼接插件前缀
 ❌ **WRONG**: 在日志消息中手动添加插件前缀
 ```kotlin
 info("[MyPlugin] 配置加载完成！")
@@ -466,7 +495,8 @@ When task involves these areas, continue with specialized skills:
 taboolib.common.platform          - @Awake, LifeCycle
 taboolib.common.platform.command  - @CommandHeader, @CommandBody
 taboolib.common.platform.event    - @SubscribeEvent
-taboolib.common.platform.function - submit, submitAsync, info, warning, severe
+taboolib.common.platform.function - submit, submitAsync, submitEntityOwned, submitLocationOwned, supplyEntityOwned, supplyLocationOwned, isGlobalThread, schedulerService, info, warning, severe
+taboolib.platform                 - FoliaScope: callAtEntity, callAtLocation, callGlobal, submitAtEntity, submitAtLocation, submitGlobal
 taboolib.module.configuration     - @Config, Configuration
 taboolib.module.lang              - sendLang, asLangText
 taboolib.expansion.ioc.annotation - TabooLib 自带 database-ioc: @Component, @Resource, @PostConstruct

@@ -8,6 +8,7 @@ Load this card when:
 - "No bean found" injection errors
 - Lifecycle timing issues
 - Command or listener not working
+- Folia 线程违规、跨区域传送失败、`sync` 超时、实体退役任务丢失
 
 ## Common Error Patterns
 
@@ -195,6 +196,7 @@ fun startTasks() {
 1. Bukkit API access from async thread
 2. Modifying collection while iterating
 3. Race condition with shared state
+4. Folia: entity/block/chunk work dispatched to the global lane
 
 **Diagnostic Steps**:
 ```kotlin
@@ -203,10 +205,10 @@ submit(async = true) {
     player.sendMessage("Hi")  // ← CRASH! Bukkit API on async thread
 }
 
-// Fix: Switch to main thread
+// Fix: Switch to the entity-owned lane (Paper: main thread)
 submit(async = true) {
     val data = database.query()
-    submit(async = false) {  // ← Back to main thread
+    submitEntityOwned(player) {
         player.sendMessage("Hi")
     }
 }
@@ -224,7 +226,66 @@ players.removeIf { condition }  // ← Safe
 
 ---
 
-### 8. lateinit Property Not Initialized
+### 8. Folia 线程归属错误
+
+**Symptom**:
+- Folia 报 “Accessing entity/block/region state from wrong thread”
+- 实体/方块操作偶发成功、偶发失败，Paper 上完全正常
+- `sync` / `runSync` 卡住直到超时，或报 “Cannot run sync task in global thread”
+- 玩家下线/实体移除后，归属任务永远不执行
+
+**Possible Causes**:
+1. 用 `isPrimaryThread` 判断实体/位置所有权
+2. 在 `submit(async = false)` / `sync` / `runSync` 中操作实体、方块、区块
+3. 在区域线程里同步等待另一个区域或全局车道
+4. 已拥有归属仍排队并同步等待，造成“任务等待自己”
+5. `supplyEntityOwned` 的退役异常未处理
+
+**Diagnostic Steps**:
+```kotlin
+import taboolib.common.platform.function.isGlobalThread
+import taboolib.common.platform.function.isPrimaryThread
+import taboolib.common.platform.function.schedulerService
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.submitLocationOwned
+
+// Check 1: 是否误把“任意 tick 线程”当“拥有目标”
+info("isPrimaryThread=$isPrimaryThread isGlobalThread=$isGlobalThread")
+
+// Check 2: 目标所有权必须按目标判断
+val scheduler = schedulerService
+info("ownsLocation=${scheduler?.isOwnedByCurrentThread(location)}")
+info("ownsEntity=${scheduler?.isOwnedByCurrentThread(scheduler.targetOf(entity))}")
+```
+
+**Fix**: 按操作类型选车道，详见 `15_folia_threading.md`
+```kotlin
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.submitLocationOwned
+
+// ❌ Folia 全局线程不拥有实体/区域
+submit {
+    player.teleport(location)
+}
+
+// ✅ 实体操作走实体归属
+submitEntityOwned(player) {
+    player.teleport(location)
+}
+
+// ✅ 方块/区块操作走位置归属
+submitLocationOwned(location) {
+    world.getBlockAt(location.x.toInt(), location.y.toInt(), location.z.toInt()).type = material
+}
+```
+
+**Verification**: 在真实 Folia + 多区域环境跑归属探针，不要只看 Paper。
+
+---
+
+### 9. lateinit Property Not Initialized
 
 **Symptom**: `lateinit property X has not been initialized`
 
@@ -266,6 +327,8 @@ When encountering errors:
 - [ ] Check lifecycle timing (CONST → INIT → LOAD → ENABLE → ACTIVE)
 - [ ] Verify annotations present (@Component, @SubscribeEvent, @CommandHeader, etc.)
 - [ ] Confirm thread safety (Bukkit API on main thread, IO on async)
+- [ ] Folia: 实体/位置操作走归属 API，全局状态用 `isGlobalThread` / `callGlobal`
+- [ ] Folia: `onRetired` 只做轻量清理，`supply*Owned` 退役异常已处理
 - [ ] Check for circular dependencies in IoC
 - [ ] Verify file locations (config, lang files in resources/)
 - [ ] Test with minimal reproduction case
@@ -281,10 +344,13 @@ When encountering errors:
 | Listener not firing | Add `@SubscribeEvent` |
 | Scheduler error | Move to ACTIVE lifecycle |
 | Thread error | Use correct thread for Bukkit API |
+| Folia wrong-thread | Use `submitEntityOwned` / `submitLocationOwned`; global state via `callGlobal` |
+| Folia sync timeout | Do not block a region thread waiting on another/global lane; use `submit*` or `with*Scope` |
+| Folia retired entity | Handle `onRetired` / `IllegalStateException` from `supplyEntityOwned` |
 | lateinit error | Move to `@PostConstruct` |
 
 ## References
 
-- Related cards: All cards (lifecycle, IoC, commands, listeners, scheduler, config)
+- Related cards: All cards (lifecycle, IoC, commands, listeners, scheduler, config); Folia semantics: `15_folia_threading.md`
 - Related recipes: `fix_ioc_injection_error.md`, `fix_lifecycle_error.md`
 - Related tests: `troubleshooting_checklist.md`

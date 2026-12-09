@@ -13,6 +13,9 @@
 - **[06_listener.md](06_listener.md)** - @SubscribeEvent, event priority, cancellation
 - **[07_scheduler.md](07_scheduler.md)** - submit, submitAsync, delay, period, thread safety model
 
+### Platform Threading
+- **[15_folia_threading.md](15_folia_threading.md)** - Folia global/entity/region lanes, `submitEntityOwned`/`submitLocationOwned`, `PlatformScheduler`, `FoliaScope`, multi-region acceptance
+
 ### Advanced Features
 - **[08_database.md](08_database.md)** - EasyQuery integration, entity, repository (→ persistence skill)
 - **[09_message_i18n.md](09_message_i18n.md)** - Lang system, placeholder, multi-language
@@ -81,3 +84,9 @@ These placeholders are resolved from the user's project `AGENTS.md` / `CLAUDE.md
 - **核心 API**: `@Surgeon`, `@Lead`, `@Trail`, `@Splice`, `@Bypass`, `@Excise`, `Scalpel`, `Theatre`, `Suture`
 - **适用场景**: 运行时字节码织入, NMS 方法拦截, 方法入口/出口探针, 临时 patch, 私有字段/方法访问
 - **相关食谱**: `create_incision_advice.md`
+
+## 15. Folia 线程归属与多区域验收
+- **文件**: `15_folia_threading.md`
+- **核心 API**: `isGlobalThread`, `submitEntityOwned`, `submitLocationOwned`, `supplyEntityOwned`, `supplyLocationOwned`, `PlatformScheduler`, `callAtEntity`, `callAtLocation`, `callGlobal`
+- **适用场景**: Folia 实体/方块/区块操作, 全局状态判定, 多区域竞争验收
+- **相关卡片**: `07_scheduler.md`, `10_troubleshooting.md`, `14_testing.md`

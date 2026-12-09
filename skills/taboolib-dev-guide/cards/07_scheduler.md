@@ -7,20 +7,34 @@ Load this card when:
 - Need to run tasks asynchronously or with delay/period
 - Implementing background jobs or periodic updates
 - Troubleshooting thread safety or timing issues
+- 目标服务端是 Folia，或代码操作实体/方块/区块/全局状态
+
+> **Folia first**: Folia 下不要用本卡的“主线程”心智模型直接判断实体/位置归属。先读 `15_folia_threading.md`，再回到本卡选择 async/period/cancel。
 
 ## Core Idea
 
-TabooLib provides `submit()` function for task scheduling with sync/async execution, delay, and period support. **Async tasks run on separate thread** - safe for IO but cannot use Bukkit API directly. **Sync tasks run on main thread** - safe for Bukkit API but should not block. **Scheduler is available from ACTIVE lifecycle onwards**.
+TabooLib provides `submit()` function for task scheduling with sync/async execution, delay, and period support. **Async tasks run on separate thread** - safe for IO but cannot use Bukkit API directly. **Sync tasks (`async = false`) route to the global scheduler**: on Paper that is the main thread; on Folia it is the **global region thread**, which owns global state but **not** any entity/block/region state. **Scheduler is available from ACTIVE lifecycle onwards**.
 
 ## ⚠️ Critical Thread Safety Model
 
-### Bukkit 是单主线程模型
+### Paper 主线程 / Folia 区域车道
 
-所有代码为了高性能都应采用**双架构**：异步执行业务/IO → 结果提交主线程运行 Bukkit API。
+Paper 是单主线程模型：异步执行业务/IO → 结果提交主线程运行 Bukkit API。
 
-### 🚫 主线程禁止操作
+Folia 没有唯一主线程。`submit(async = false)`、`sync`、`runSync` 都进入**全局区域线程**，它只拥有在线玩家名单、计分板等全局状态；实体/方块/区块操作必须使用归属执行（`submitEntityOwned` / `submitLocationOwned` / `supply*Owned` / `callAtEntity` / `callAtLocation`）。
 
-**命令、同步事件、GUI 回调默认都在主线程，以下操作会阻塞服务器**:
+判定规则：
+- `isPrimaryThread`：Folia 下任一区域或全局 tick 线程都为 true，**不能**用来判断实体/位置所有权。
+- `isGlobalThread`：Folia 下仅全局区域线程为 true，用于全局状态判定。
+- 实体/位置所有权：`PlatformScheduler.isOwnedByCurrentThread(...)` 或直接使用归属 API。
+
+### `submitChain` 的 `sync` 不是实体车道
+
+`submitChain { sync { ... } }` 的 `sync` 在 Folia 下仍进入**全局区域线程**。链里要操作实体/位置，使用 `supplyEntityOwned` / `supplyLocationOwned`（或 `submit*Owned`）并显式等待有限超时；不要把 `sync` 当“任意 Bukkit API 都安全”的入口（`module/basic/basic-submit-chain/src/main/kotlin/taboolib/expansion/Chain.kt:22-27`、`:44-48`、`:86-88`）。
+
+### 🚫 全局车道禁止操作
+
+**Paper 的命令、同步事件、GUI 回调在主线程；Folia 的 `submit` / `sync` / `runSync` 在全局区域线程。以下操作在任一全局车道都会阻塞服务器或违反 Folia 线程模型**:
 
 - ❌ 数据库查询/写入（SQL、ORM、EasyQuery、JDBC）
 - ❌ Redis 读写
@@ -40,34 +54,36 @@ TabooLib provides `submit()` function for task scheduling with sync/async execut
 - ❌ `Entity` 操作（`remove`、`setVelocity`、`setCustomName`）
 - ❌ `Scoreboard` / `BossBar` / `Team` 操作
 - ❌ `player.openInventory()` / `player.closeInventory()`
+- ❌ 在 Folia 全局线程中做上述实体/世界操作（改用归属执行）
 
 ### 入口点线程规则
 
-| 入口点 | 线程 | 规则 |
-|--------|------|------|
-| **命令** (`@CommandBody`) | 主线程 | 只做参数校验和权限校验，立即 `submitAsync` 委托 service |
-| **同步事件** (`PlayerJoinEvent`) | 主线程 | 轻量处理后 `submitAsync` 委托 service |
-| **异步事件** (`AsyncPlayerPreLoginEvent`) | 异步线程 | 需要 Bukkit API 时 `submit` 切回主线程 |
-| **GUI 回调** (`InventoryClickEvent`) | 主线程 | 参数校验后 `submitAsync` 委托 service |
-| **Placeholder 变量** (`onPlaceholderRequest`) | 主线程（高概率） | 禁止 DB/Redis/网络/文件 IO/阻塞等待，必须读取预计算快照或轻量缓存 |
-| **插件 ENABLE** (`@Awake(LifeCycle.ENABLE)`) | 主线程 | 允许数据库初始化、连接校验、必要建表/迁移检查（启动准备例外） |
-| **`submit { }`** | 主线程 | 仅用于 Bukkit API 操作 |
+| 入口点 | Paper 线程 | Folia 线程 | 规则 |
+|--------|-----------|------------|------|
+| **命令** (`@CommandBody`) | 主线程 | 调用它的 tick 车道 | 只做参数校验和权限校验，立即 `submitAsync` 委托 service |
+| **同步事件** (`PlayerJoinEvent`) | 主线程 | 调用它的区域/全局 tick 车道 | 轻量处理后 `submitAsync` 委托 service；实体/世界操作按归属 API |
+| **异步事件** (`AsyncPlayerPreLoginEvent`) | 异步线程 | 异步线程 | 需要全局状态用 `callGlobal`/`submit`；需要实体/位置用归属 API |
+| **GUI 回调** (`InventoryClickEvent`) | 主线程 | 玩家实体归属车道 | 参数校验后 `submitAsync` 委托 service |
+| **Placeholder 变量** (`onPlaceholderRequest`) | 主线程（高概率） | 调用方车道（高概率） | 禁止 DB/Redis/网络/文件 IO/阻塞等待，必须读取预计算快照或轻量缓存 |
+| **插件 ENABLE** (`@Awake(LifeCycle.ENABLE)`) | 主线程 | 全局 tick 车道 | 允许数据库初始化、连接校验、必要建表/迁移检查（启动准备例外） |
+| **`submit { }`** | Paper 主线程 / Folia 全局区域线程 | 仅用于全局状态或纯内存逻辑；Folia 下不得操作实体/区域状态 |
 | **`submitAsync { }`** | 异步线程 | 用于 IO 和业务逻辑 |
+| **`submitEntityOwned { }`** | 实体归属线程 | Folia 下操作实体、实体背包、BossBar、AI 等 |
+| **`submitLocationOwned { }`** | 位置归属区域线程 | Folia 下操作方块、区块、位置锚点世界状态 |
 
 ### 推荐架构模式
 
 ```kotlin
-// 命令入口（主线程）→ 异步业务 → 主线程 Bukkit API
+// 命令入口（Paper 主线程 / Folia 车道）→ 异步业务 → 实体归属 Bukkit API
 execute<Player> { sender, context, _ ->
     val target = context[ARG_TARGET]
     submitAsync {
         // ✅ 异步执行业务逻辑和 IO
         val result = rewardService.grantReward(sender.name, target)
-        
-        submit {
-            // ✅ 主线程执行 Bukkit API
-            val player = Bukkit.getPlayerExact(sender.name) ?: return@submit
-            player.sendMessage(if (result.success) "奖励发放成功" else "奖励发放失败")
+
+        submitEntityOwned(sender) {
+            // ✅ 玩家归属线程执行 Bukkit API；Paper 上等价主线程
+            sender.sendMessage(if (result.success) "奖励发放成功" else "奖励发放失败")
         }
     }
 }
@@ -75,19 +91,18 @@ execute<Player> { sender, context, _ ->
 
 ### Inventory 特别约束
 
-**所有 Inventory 写操作必须在主线程**。异步操作产生物品后必须 `submit { }` 切回主线程，并在主线程内检查 `player.isOnline` 后再操作背包。
+**所有 Inventory 写操作必须在主线程（Paper）或玩家实体归属线程（Folia）**。异步操作产生物品后必须切回正确车道，并在车道内检查 `player.isOnline` 后再操作背包。
 
 ```kotlin
 submitAsync {
     // ✅ 异步生成物品
     val items = generateRewardItems()
-    
-    submit {
-        // ✅ 主线程检查在线状态
-        val player = Bukkit.getPlayerExact(playerName) ?: return@submit
-        if (!player.isOnline) return@submit
-        
-        // ✅ 主线程操作背包
+
+    submitEntityOwned(player) {
+        // ✅ 玩家归属线程检查在线状态
+        if (!player.isOnline) return@submitEntityOwned
+
+        // ✅ 玩家归属线程操作背包
         player.inventory.addItem(*items.toTypedArray())
     }
 }
@@ -173,10 +188,16 @@ fun doSomething() {
 
 ```kotlin
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
 
-// Sync task (main thread)
+// Global-lane task: Paper main thread / Folia global region thread
 submit {
-    player.sendMessage("Hello!")  // ← Safe: Bukkit API on main thread
+    // Only global state or pure memory logic is safe on this lane in Folia.
+}
+
+// Folia-safe entity/position work (Paper: main thread)
+submitEntityOwned(player) {
+    player.sendMessage("Hello!")
 }
 
 // Async task (separate thread)
@@ -186,7 +207,7 @@ submit(async = true) {
 
 // Delayed task (20 ticks = 1 second)
 submit(delay = 20) {
-    player.sendMessage("1 second later")
+    console.sendMessage("1 second later")
 }
 
 // Periodic task (every 20 ticks)
@@ -201,15 +222,15 @@ submit(delay = 20, period = 20) {
 }
 ```
 
-### Async with Main Thread Callback
+### Async with Owned Callback
 
 ```kotlin
 submit(async = true) {
     // Step 1: IO on async thread
     val data = database.loadPlayerData(uuid)
     
-    // Step 2: Back to main thread for Bukkit API
-    submit(async = false) {
+    // Step 2: Back to the entity-owned lane for Bukkit API
+    submitEntityOwned(player) {
         player.sendMessage("Loaded: $data")
         player.inventory.addItem(data.items)
     }
@@ -234,6 +255,7 @@ task.cancel()
 
 ```kotlin
 import taboolib.common.platform.Schedule
+import taboolib.common.platform.function.submitEntityOwned
 
 object ScheduledTasks {
     
@@ -245,8 +267,12 @@ object ScheduledTasks {
     
     @Schedule(delay = 100, period = 100)
     fun updateScoreboard() {
-        // Runs every 5 seconds on main thread
-        onlinePlayers.forEach { updatePlayerScoreboard(it) }
+        // Runs every 5 seconds on the global lane
+        onlinePlayers.forEach { player ->
+            submitEntityOwned(player) {
+                updatePlayerScoreboard(player)
+            }
+        }
     }
 }
 ```
@@ -262,9 +288,9 @@ submitChain {
     // Step 1: Async by default
     val data = database.query()
     
-    // Step 2: Switch to main thread
+    // Step 2: Switch to the global lane (global state only on Folia)
     sync {
-        player.sendMessage("Data: $data")
+        console.sendMessage("Data loaded: $data")
     }
     
     // Step 3: Back to async
@@ -272,17 +298,21 @@ submitChain {
         database.save(data)
     }
     
-    // Step 4: Final main thread action
+    // Step 4: Final global-lane action
     sync {
-        player.sendMessage("Saved!")
+        console.sendMessage("Saved!")
     }
 }
 ```
 
+For Folia entity/position updates inside a chain, use `supplyEntityOwned` / `supplyLocationOwned` instead of `sync`, and never block one tick lane waiting on another.
+
 ### Thread Safety Rules
 
-**Main Thread (sync)**:
-- ✅ Bukkit API (player, world, inventory, etc.)
+**Global lane (`submit` / `sync` / `runSync`)**:
+- ✅ Paper main thread: Bukkit API
+- ✅ Folia global region: global state only (online players, scoreboards, registries)
+- ❌ Folia global region: entity/block/chunk/region state
 - ✅ Fast operations (< 50ms)
 - ❌ Database queries
 - ❌ Network requests
@@ -308,32 +338,32 @@ submit(async = true) {
 ```
 **Why wrong**: Bukkit API is not thread-safe. Async access causes crashes.
 
-**Fix**: Switch to main thread for Bukkit API
+**Fix**: Switch to the entity-owned lane for Bukkit API
 ```kotlin
 submit(async = true) {
     val data = database.query()
-    submit(async = false) {  // ← Back to main thread
+    submitEntityOwned(player) {  // ← Entity-owned on Folia; main thread on Paper
         player.sendMessage("Hello!")
         player.inventory.addItem(item)
     }
 }
 ```
 
-### ❌ Mistake 2: Blocking IO on main thread
+### ❌ Mistake 2: Blocking IO on tick lane
 ```kotlin
 submit {  // async = false (default)
-    val data = database.query("SELECT * FROM players")  // ← Blocks main thread!
-    player.sendMessage("Done")
+    val data = database.query("SELECT * FROM players")  // ← Blocks global lane!
+    console.sendMessage("Done")
 }
 ```
-**Why wrong**: Database queries block main thread, causing server lag.
+**Why wrong**: Database queries block the Paper main thread or the Folia global region thread, causing server lag.
 
 **Fix**: Use async for IO
 ```kotlin
 submit(async = true) {
     val data = database.query("SELECT * FROM players")
-    submit(async = false) {
-        player.sendMessage("Done")
+    submit {
+        console.sendMessage("Done")
     }
 }
 ```
@@ -447,6 +477,8 @@ import taboolib.common.LifeCycle
 import taboolib.common.platform.Awake
 import taboolib.common.platform.Schedule
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.common.platform.PlatformTask
 
 object SchedulerExample {
@@ -474,9 +506,11 @@ object SchedulerExample {
     // Declarative periodic task
     @Schedule(period = 20, async = false)
     fun updateScoreboard() {
-        // Runs every second on main thread
+        // Runs every second on the global lane
         onlinePlayers.forEach { player ->
-            updatePlayerScoreboard(player)
+            submitEntityOwned(player) {
+                updatePlayerScoreboard(player)
+            }
         }
     }
     
@@ -486,8 +520,8 @@ object SchedulerExample {
             // Step 1: Load from database (async)
             val data = database.loadPlayerData(player.uniqueId)
             
-            // Step 2: Apply to player (main thread)
-            submit(async = false) {
+            // Step 2: Apply to player (entity-owned on Folia; main thread on Paper)
+            submitEntityOwned(player) {
                 player.sendMessage("Welcome back!")
                 player.inventory.addItem(data.items)
             }
@@ -500,12 +534,17 @@ object SchedulerExample {
             // Step 1: Async database query
             val balance = database.getBalance(player.uniqueId)
             
-            // Step 2: Main thread validation
-            sync {
+            // Step 2: Entity-owned validation (do not use sync for entity state on Folia)
+            val allowed = supplyEntityOwned(player) {
                 if (balance < 100) {
                     player.sendMessage("Insufficient balance!")
-                    return@submitChain  // Exit chain
+                    false
+                } else {
+                    true
                 }
+            }.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            if (!allowed) {
+                return@submitChain
             }
             
             // Step 3: Async database update
@@ -513,8 +552,8 @@ object SchedulerExample {
                 database.deductBalance(player.uniqueId, 100)
             }
             
-            // Step 4: Main thread confirmation
-            sync {
+            // Step 4: Entity-owned confirmation
+            submitEntityOwned(player) {
                 player.sendMessage("Purchase successful!")
             }
         }
@@ -527,8 +566,9 @@ object SchedulerExample {
 Before using scheduler:
 
 - [ ] Verify scheduler access happens in ACTIVE lifecycle or later
-- [ ] Check if task should be async (IO/computation) or sync (Bukkit API)
+- [ ] Check if task should be async (IO/computation), global (global state), or owned (entity/position)
 - [ ] Confirm no Bukkit API in async tasks
+- [ ] On Folia, confirm entity/world work uses `submitEntityOwned` / `submitLocationOwned`, not plain `submit`
 - [ ] Verify no blocking IO in sync tasks
 - [ ] Check if periodic tasks need cancellation in DISABLE
 - [ ] Confirm thread-safe data structures for shared state
@@ -542,6 +582,7 @@ After implementing scheduler:
 - [ ] Test periodic tasks cancel on plugin disable
 - [ ] Verify no race conditions with shared state
 - [ ] Test submitChain sequences execute in order
+- [ ] Folia: run `15_folia_threading.md` multi-region acceptance if the task touches entities/blocks or global state
 
 ## Version-Specific Notes
 
@@ -549,7 +590,12 @@ After implementing scheduler:
 - `submit()` function for all scheduling
 - `submitChain()` for sequential async operations
 - `@Schedule` annotation for declarative tasks
-- Folia support with automatic region-safe scheduling
+- Folia 支持：`submit` 默认进入全局区域车道；实体/位置操作必须使用 `submitEntityOwned` / `submitLocationOwned`。详见 `15_folia_threading.md`
+
+**Folia ownership baseline (`6.3.0-wcpe.13`)**:
+- `isPrimaryThread` 在 Folia 下表示任一 tick 线程，不是实体/位置所有权
+- `isGlobalThread` 仅表示全局区域线程
+- `submitEntityOwned` / `submitLocationOwned` / `supply*Owned` 是实体与位置的正确入口
 
 **TabooLib 6.1.x**:
 - Similar API, check wiki for differences
@@ -560,12 +606,20 @@ After implementing scheduler:
 - Cause: Scheduling tasks in ENABLE or earlier
 - Fix: Move to ACTIVE lifecycle
 
+**Error: Folia "wrong thread" / "Accessing region state"**
+- Cause: 在 `submit(async = false)` / `sync` / `runSync` 的全局区域线程里操作实体/方块/区块
+- Fix: 改用 `submitEntityOwned` / `submitLocationOwned` / `supply*Owned`；全局状态用 `isGlobalThread` / `callGlobal`，详见 `15_folia_threading.md`
+
+**Error: Folia `sync` 超时 / 循环等待**
+- Cause: 区域线程阻塞等待全局车道，或跨区域同步互等
+- Fix: 用 `submit*` + 回调，或在可挂起调用方使用 `with*Scope`；不要在一个 tick 车道里同步等待另一个车道
+
 **Error: "ConcurrentModificationException"**
 - Cause: Bukkit API access from async thread
-- Fix: Switch to main thread with `submit(async = false)`
+- Fix: Switch to the entity-owned lane with `submitEntityOwned` / `supplyEntityOwned` (Paper: main thread)
 
 **Error: "Server lag"**
-- Cause: Blocking IO on main thread
+- Cause: Blocking IO on Paper main thread / Folia global region thread
 - Fix: Move IO to async thread
 
 **Error: "Task continues after disable"**
@@ -579,5 +633,5 @@ After implementing scheduler:
 ## References
 
 - Source code: `taboolib/common-platform-api/src/main/kotlin/taboolib/common/platform/function/Executor.kt`
-- Related cards: `02_lifecycle.md` (ACTIVE timing), `06_listener.md` (async event handling)
+- Related cards: `02_lifecycle.md` (ACTIVE timing), `06_listener.md` (async event handling), `15_folia_threading.md` (Folia ownership)
 - Related recipes: `create_scheduler_task.md`

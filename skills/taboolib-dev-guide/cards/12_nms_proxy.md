@@ -353,14 +353,14 @@ submit(async = true) {
     NMSMessage.instance.sendRawActionBar(player, "{\"text\":\"title\"}")  // ← 异步调用 NMS！
 }
 ```
-**Why wrong**: NMS 操作涉及数据包发送，必须在主线程执行。
+**Why wrong**: NMS 操作涉及数据包发送；Paper 上必须在主线程，Folia 上必须在拥有该玩家的实体车道执行（全局线程不拥有玩家实体状态）。
 
-**Fix**: 确保在主线程调用
+**Fix**: Paper 主线程 / Folia 玩家实体归属车道调用
 ```kotlin
 submit(async = true) {
     val computedValue = heavyCalculation()
-    submit(async = false) {
-        NMSMessage.instance.sendRawActionBar(player, "{\"text\":\"计算结果: $computedValue\"}")  // ✅ 主线程
+    submitEntityOwned(player) {
+        NMSMessage.instance.sendRawActionBar(player, "{\"text\":\"计算结果: $computedValue\"}")  // ✅ 归属车道
     }
 }
 ```
@@ -414,6 +414,7 @@ Before creating NMS proxy:
 - [ ] Verify `require()` used for conditional class checks (not `Class.forName()`)
 - [ ] Confirm `unsafeLazy` used for lazy initialization (not `lazy`)
 - [ ] Verify all NMS calls are on main thread
+- [ ] On Folia, verify player packet sends run on the player's entity-owned lane, not the global lane
 
 After implementing NMS proxy:
 

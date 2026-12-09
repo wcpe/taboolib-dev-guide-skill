@@ -182,7 +182,15 @@ function detectWarnings(text) {
   }
 
   if (/submitAsync\s*\{[\s\S]{0,800}?\b(?:player|inventory|world|entity)\.(?:send|set|add|remove|open|close|teleport|spawn)/i.test(code)) {
-    warnings.push('submitAsync 内疑似直接写 Bukkit 对象：Bukkit API 写操作必须回主线程。')
+    warnings.push('submitAsync 内疑似直接写 Bukkit 对象：Bukkit API 写操作必须回实体归属车道（Paper: 主线程；Folia: submitEntityOwned）。')
+  }
+
+  if (/isPrimaryThread[\s\S]{0,160}?\b(?:player|entity|world|location|block)\.(?:teleport|sendMessage|set|add|remove|spawn|getBlockAt)/i.test(code)) {
+    warnings.push('Folia: `isPrimaryThread` 只表示当前是某个 tick 线程，不代表拥有实体/位置；实体/方块操作请用 `submitEntityOwned` / `submitLocationOwned`。')
+  }
+
+  if (/\bsubmit\s*\{[\s\S]{0,240}?\b(?:player|inventory|world|entity)\.(?:sendMessage|teleport|setHealth|setGameMode|give|openInventory|closeInventory|kick|set|add|remove|clear|updateInventory|spawn)/i.test(code)) {
+    warnings.push('Folia: 普通 `submit` 进入全局区域车道，不拥有实体/世界状态；实体/方块写操作用 `submitEntityOwned` / `submitLocationOwned`。')
   }
 
   if (/org\.bukkit\.Material(?:\.|\b)/.test(code)) {

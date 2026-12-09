@@ -4,6 +4,7 @@ package com.example.plugin.listener
 import taboolib.common.platform.event.SubscribeEvent
 import taboolib.common.platform.event.EventPriority
 import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.block.BlockBreakEvent
@@ -32,8 +33,8 @@ object PlayerListener {
             // Simulate database load
             val data = loadPlayerData(player.uniqueId)
 
-            // Back to main thread for Bukkit API
-            submit(async = false) {
+            // Back to the entity-owned lane for Bukkit API
+            submitEntityOwned(player) {
                 player.sendMessage("§eWelcome back!")
                 player.sendMessage("§aCoins: ${data.coins}")
             }

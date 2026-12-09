@@ -118,6 +118,8 @@ find src/ -name "*Service.kt"
 - [ ] Check existing scheduler usage
 - [ ] Check async/sync patterns
 - [ ] Check task cancellation patterns
+- [ ] On Folia, verify entity/world work uses `submitEntityOwned` / `submitLocationOwned`, not plain `submit`
+- [ ] Verify global state checks use `isGlobalThread` / `callGlobal`, not `isPrimaryThread`
 
 ### For Database
 - [ ] Check if using EasyQuery

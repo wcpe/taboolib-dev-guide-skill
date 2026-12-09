@@ -128,6 +128,33 @@ test('PreToolUse keeps soft reminders and PostToolUse keeps delivery reminder', 
   assert.match(hookJson(post).hookSpecificOutput.additionalContext, /taboolib_qa_scan/)
 })
 
+test('PreToolUse warns on Folia ownership mistakes', (t) => {
+  const cwd = projectFixture(t)
+  const primary = runHook({
+    hook_event_name: 'PreToolUse',
+    cwd,
+    tool_name: 'Edit',
+    tool_input: {
+      file_path: 'src/main/kotlin/Foo.kt',
+      new_string: 'if (isPrimaryThread) { player.teleport(target) }'
+    }
+  })
+  assert.equal(primary.status, 0, primary.stderr)
+  assert.match(hookJson(primary).hookSpecificOutput.additionalContext, /isPrimaryThread/)
+
+  const global = runHook({
+    hook_event_name: 'PreToolUse',
+    cwd,
+    tool_name: 'Edit',
+    tool_input: {
+      file_path: 'src/main/kotlin/Foo.kt',
+      new_string: 'submit { player.teleport(target) }'
+    }
+  })
+  assert.equal(global.status, 0, global.stderr)
+  assert.match(hookJson(global).hookSpecificOutput.additionalContext, /全局区域车道/)
+})
+
 test('Claude hook is skipped under Devin and missing targets fail open', (t) => {
   const cwd = projectFixture(t)
   const skipped = runHook(

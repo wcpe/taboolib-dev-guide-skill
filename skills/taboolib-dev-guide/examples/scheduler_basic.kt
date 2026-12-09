@@ -6,6 +6,8 @@ import taboolib.common.platform.Awake
 import taboolib.common.platform.Schedule
 import taboolib.common.platform.function.submit
 import taboolib.common.platform.function.submitChain
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.supplyEntityOwned
 import taboolib.common.platform.PlatformTask
 import org.bukkit.entity.Player
 
@@ -31,8 +33,8 @@ object SchedulerExample {
             // Simulate database save
             Thread.sleep(100)
 
-            // Back to main thread for confirmation
-            submit(async = false) {
+            // Back to the global lane for confirmation
+            submit {
                 println("Auto-save completed!")
             }
         }
@@ -45,12 +47,14 @@ object SchedulerExample {
         println("Cancelled auto-save task")
     }
 
-    // Declarative periodic task (every second on main thread)
+    // Declarative periodic task (global lane; global state only on Folia)
     @Schedule(period = 20, async = false)
     fun updateScoreboard() {
-        // Runs every second on main thread
-        // Update scoreboard for all online players
-        // onlinePlayers.forEach { updatePlayerScoreboard(it) }
+        // Runs every second on the global lane. On Folia this thread owns
+        // global state (online player list, scoreboards), not entity/region data.
+        // onlinePlayers.forEach { player ->
+        //     submitEntityOwned(player) { updatePlayerScoreboard(player) }
+        // }
     }
 
     // Example: Load player data on join
@@ -60,8 +64,8 @@ object SchedulerExample {
             println("Loading data for ${player.name}...")
             val data = loadFromDatabase(player.uniqueId)
 
-            // Step 2: Apply to player (main thread for Bukkit API)
-            submit(async = false) {
+            // Step 2: Apply to player (entity-owned lane on Folia; main thread on Paper)
+            submitEntityOwned(player) {
                 player.sendMessage("§aWelcome back!")
                 player.sendMessage("§eCoins: ${data.coins}")
                 // player.inventory.addItem(data.items)
@@ -76,13 +80,18 @@ object SchedulerExample {
             println("Checking balance...")
             val balance = getBalance(player.uniqueId)
 
-            // Step 2: Main thread validation
-            sync {
+            // Step 2: Entity-owned validation (do not use sync for entity state on Folia)
+            val allowed = supplyEntityOwned(player) {
                 if (balance < amount) {
                     player.sendMessage("§cInsufficient balance!")
-                    return@submitChain  // Exit chain early
+                    false
+                } else {
+                    player.sendMessage("§eProcessing transaction...")
+                    true
                 }
-                player.sendMessage("§eProcessing transaction...")
+            }.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            if (!allowed) {
+                return@submitChain
             }
 
             // Step 3: Async database update
@@ -91,8 +100,8 @@ object SchedulerExample {
                 deductBalance(player.uniqueId, amount)
             }
 
-            // Step 4: Main thread confirmation
-            sync {
+            // Step 4: Entity-owned confirmation
+            submitEntityOwned(player) {
                 player.sendMessage("§aTransaction successful!")
                 player.sendMessage("§eNew balance: ${balance - amount}")
             }

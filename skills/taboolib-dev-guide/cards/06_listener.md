@@ -135,17 +135,20 @@ fun onCustom(event: CustomEvent) {
 ### Async Event Handling
 
 ```kotlin
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+
 @SubscribeEvent
 fun onPlayerJoin(event: PlayerJoinEvent) {
     val player = event.player
     
-    // ⚠️ Event handler runs on main thread
+    // ⚠️ Paper: main thread. Folia: the region/global lane that fired the event.
     // Use async for IO operations
     submit(async = true) {
         val data = database.loadPlayerData(player.uniqueId)
-        
-        // Back to main thread for Bukkit API
-        submit(async = false) {
+
+        // Back to the entity-owned lane for Bukkit API
+        submitEntityOwned(player) {
             player.sendMessage("Loaded data: $data")
         }
     }
@@ -162,16 +165,19 @@ fun onJoin(event: PlayerJoinEvent) {
     event.player.sendMessage("Welcome!")
 }
 ```
-**Why wrong**: Event handlers run on main thread. Database/network IO blocks server.
+**Why wrong**: Event handlers run on a tick lane (Paper main / Folia region or global). Database/network IO blocks that lane and can stall the server.
 
-**Fix**: Use async scheduler
+**Fix**: Use async scheduler, then return to the entity-owned lane
 ```kotlin
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+
 @SubscribeEvent
 fun onJoin(event: PlayerJoinEvent) {
     val player = event.player
     submit(async = true) {
         val data = database.query("SELECT * FROM players")
-        submit(async = false) {
+        submitEntityOwned(player) {
             player.sendMessage("Welcome! Data: $data")
         }
     }

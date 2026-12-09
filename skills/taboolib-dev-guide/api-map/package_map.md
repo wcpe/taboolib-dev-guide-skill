@@ -8,10 +8,10 @@
 |---------|---------|----------------------|
 | `taboolib.common` | Core lifecycle system | `LifeCycle`, `Inject` |
 | `taboolib.common.platform` | Platform abstraction | `Awake`, `Plugin`, `Schedule`, `PlatformSide` |
-| `taboolib.common.platform.function` | Public API functions | `submit`, `submitAsync`, `submitChain`, `pluginId`, `pluginVersion` |
+| `taboolib.common.platform.function` | Public API functions | `submit`, `submitAsync`, `submitChain`, `submitEntityOwned`, `submitLocationOwned`, `isGlobalThread`, `pluginId`, `pluginVersion` |
 | `taboolib.common.platform.command` | Command system | `CommandHeader`, `CommandBody`, `CommandContext`, `subCommand`, `mainCommand` |
 | `taboolib.common.platform.event` | Event system | `SubscribeEvent`, `EventPriority`, `ProxyEvent` |
-| `taboolib.common.platform.service` | Platform services | `PlatformExecutor`, `PlatformIO`, `PlatformCommand` |
+| `taboolib.common.platform.service` | Platform services | `PlatformExecutor`, `PlatformIO`, `PlatformScheduler`, `PlatformCommand` |
 
 **Verification**: `grep -r "import taboolib.common" src/` to see actual imports in project.
 
@@ -61,7 +61,7 @@ taboolib {
 
 | Package | Platform | Purpose |
 |---------|----------|---------|
-| `taboolib.platform` | All | Platform implementations |
+| `taboolib.platform` | All | Platform implementations; Bukkit release also exposes `FoliaScope` (`callAtEntity`, `callAtLocation`, `callGlobal`) |
 | `taboolib.platform.util` | Bukkit | `bukkitPlugin`, Bukkit utilities |
 | `taboolib.platform.type` | All | `BukkitPlayer`, `BukkitCommandSender` |
 
@@ -113,6 +113,27 @@ import taboolib.common.platform.function.submitChain
 import taboolib.common.platform.Schedule
 ```
 
+### Folia Thread Ownership
+```kotlin
+import taboolib.common.platform.function.isGlobalThread
+import taboolib.common.platform.function.isPrimaryThread
+import taboolib.common.platform.function.submitEntityOwned
+import taboolib.common.platform.function.submitLocationOwned
+import taboolib.common.platform.function.supplyEntityOwned
+import taboolib.common.platform.function.supplyLocationOwned
+import taboolib.common.platform.function.schedulerService
+import taboolib.common.platform.service.PlatformScheduler
+import taboolib.common.util.Location
+import taboolib.platform.callAtEntity
+import taboolib.platform.callAtLocation
+import taboolib.platform.callGlobal
+import taboolib.platform.submitAtEntity
+import taboolib.platform.submitAtLocation
+import taboolib.platform.submitGlobal
+```
+
+`isPrimaryThread` 在 Folia 下是“任一 tick 线程”；实体/位置所有权用 `PlatformScheduler.isOwnedByCurrentThread(...)` 或归属执行 API。详见 `cards/15_folia_threading.md`。
+
 ### i18n System
 ```kotlin
 import taboolib.module.lang.sendLang
@@ -139,6 +160,7 @@ Before using any package:
 - All packages listed above are available
 - IoC packages require `database-ioc` module
 - Some packages may have been reorganized from 6.1.x
+- Folia ownership APIs (`submitEntityOwned` / `submitLocationOwned`) and `isGlobalThread` target the `6.3.0-wcpe.13` baseline; verify them against the user's version
 
 **TabooLib 6.1.x**:
 - Some package paths may differ

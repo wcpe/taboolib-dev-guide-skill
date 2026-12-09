@@ -346,10 +346,11 @@ val counter = AtomicInteger(0)
 submit(async = true) { counter.incrementAndGet() }
 ```
 - [ ] Verify thread-safe data structures
+- [ ] On Folia, dispatch entity/world work through `submitEntityOwned` / `submitLocationOwned`; global state through `callGlobal` / `isGlobalThread`
 
 ### Quick Fixes
 
-- [ ] Move Bukkit API to main thread: `submit(async = false) { }`
+- [ ] Move Paper Bukkit API to main thread / Folia entity/world API to its owned lane: `submitEntityOwned(player) { }` / `submitLocationOwned(location) { }`
 - [ ] Use safe collection operations
 - [ ] Use thread-safe data structures
 - [ ] Add synchronization

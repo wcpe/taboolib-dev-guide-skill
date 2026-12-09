@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "taboolib-dev-guide",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "TabooLib Minecraft 插件开发指南、MCP 检索与规则护栏。",
   "author": {
     "name": "wcpe",

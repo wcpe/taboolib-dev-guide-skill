@@ -12,6 +12,7 @@ Load this card when:
 - 需要 Mock TabooLib 平台服务（调度器 submit/submitAsync、日志 info/warning）
 - 需要 Mock Bukkit API（Player、World、Event）
 - 需要测试 @Config 配置类、命令解析、@SubscribeEvent 监听器
+- 需要验收 Folia 线程归属、多区域竞争、实体退役或全局状态残留
 
 ## 测试规范（Test Conventions）
 
@@ -802,6 +803,7 @@ fun tearDown() {
 |---------|---------|------------|
 | `PlatformExecutor` | `registerService<PlatformExecutor>(mock)` | 崩溃（`submit()` 内部调用 `getService()`，找不到抛异常） |
 | `PlatformIO` | `registerService<PlatformIO>(mock)` | 自动回退 JUL，不会崩溃 |
+| `PlatformScheduler` | `registerService<PlatformScheduler>(mock)` | 为 null；归属执行会降级到普通 `submit` |
 | `PlatformCommand` | `registerService<PlatformCommand>(mock)` | 崩溃 |
 | `PlatformListener` | `registerService<PlatformListener>(mock)` | 崩溃 |
 | `PlatformAdapter` | `registerService<PlatformAdapter>(mock)` | 崩溃 |
@@ -1115,6 +1117,47 @@ fun calculateTotalReturnsCorrectSum() {
 }
 ```
 
+### Folia 多区域真实竞争验收
+
+Folia 的线程归属**不能用 MockBukkit 证明**：MockBukkit 没有区域线程，单区域 Folia 也可能因为只有一个 tick 线程而让错误实现偶然通过。涉及实体/方块/全局状态的代码，应增加一层真实 Folia 验收。
+
+#### 测试层级
+
+| 层级 | 能证明 | 不能证明 |
+|------|--------|----------|
+| Tier 0-1 纯单元 / IOC | 业务逻辑、调度决策的纯函数部分 | 真实线程归属 |
+| MockBukkit / Paper | 事件、命令、配置的基本交互 | Folia 区域线程、跨区迁移 |
+| 真实 Folia 单区域 | 全局 vs 区域线程的基本区分 | 多区域竞争下的串区 |
+| 真实 Folia 多区域 | 归属互斥、真并发、跨区迁移 | 生产规模性能 |
+
+#### 最小验收场景
+
+1. **双区域构造**：A 在出生点，B 在 +8192；中间不加载区块。先在各自归属车道 `getChunkAt`，再在全局车道 `setChunkForceLoaded`。
+2. **归属互斥**：A 车道 `isOwnedByCurrentThread(A)=true && isOwnedByCurrentThread(B)=false`，B 反之。不要断言“区域永远同一线程”。
+3. **真并发屏障**：A/B 各 countDown 自己的 latch 并等待对方 latch；单线程一定超时，通过才证明真并行。
+4. **竞争压力**：批量混合提交 A/B 任务，每个任务同时断言拥有目标且不拥有对方，统计零违例。
+5. **跨区迁移**：A 区生成实体，`teleportAsync` 到 B；等待迁移后实体任务必须拥有 B 且不拥有 A。
+6. **退役路径**：移除实体后提交归属任务，主任务不得执行，`onRetired` 必须在有限时间触发。
+7. **全局不拥有区域**：`callGlobal` 中断言不拥有 A/B 任一位置。
+8. **错误用法**：区域线程 `sync` 应明确超时；全局线程 `sync` 应报错；`runSync` 在全局线程应直执。
+
+#### 清理与超时
+
+- 每个 `CompletableFuture` 用有限 `get(timeout)`，每个 latch 用有限 `await(timeout)`。
+- 全局车道阻塞探针必须在 `finally` 释放。
+- 实体、区块、force-loaded 标记在 `finally` 清理。
+- 测试体要跑在独立非 tick 线程，避免测试自身的阻塞等待死锁。
+
+上游实现与证据：
+- `TestFoliaOwnedExecution`：位置/实体归属、嵌套内联、退役、`sync` 超时（`userspace/e2e-harness/src/main/kotlin/taboolib/e2e/TestFoliaOwnedExecution.kt:50-163`）。
+- `TestFoliaMultiRegion`：双区域、归属互斥、并发屏障、200 任务竞争、跨区迁移、退役（`userspace/e2e-harness/src/main/kotlin/taboolib/e2e/TestFoliaMultiRegion.kt:82-185`）。
+- 线程数与场景注册：`userspace/e2e-harness/build.gradle.kts:75-99`。
+- 线程数模板：`userspace/e2e-harness/mc-testkit-folia-template/config/paper-global.yml:1-2`。
+- 测试体独立线程：`userspace/e2e-harness/src/main/kotlin/taboolib/e2e/E2ERunner.kt:114-123`。
+- 真实 Folia 前置：非 Folia 返回 `Unsupported`，不假绿（`TestFoliaOwnedExecution.kt:29-31`）。
+
+详见 `15_folia_threading.md`。
+
 ### 完整端到端测试示例
 
 以下是将调度器 Mock、日志捕获、IOC 容器、测试数据工厂组合在一起的完整示例：
@@ -1298,6 +1341,15 @@ fun serviceInjectedFromCoreIoc() {
 - [ ] 命令测试优先测试 Service 层，参数解析可独立单元测试
 - [ ] 监听器测试需要 MockBukkit（Tier 3），测试异步委托模式
 
+### Folia 验收
+
+- [ ] 在真实 Folia 服务端运行，Paper 上标为 `Unsupported`/SKIP
+- [ ] `threaded-regions.threads` > 1，确保多区域真并发
+- [ ] 用归属互斥而不是线程名判断区域是否独立
+- [ ] 覆盖实体退役、跨区迁移、全局车道不拥有区域
+- [ ] 所有等待有超时，所有清理在 `finally`
+- [ ] 测试类已在 E2E 预期清单中，缺失时直接判 FAIL（`userspace/e2e-harness/src/main/kotlin/taboolib/e2e/E2ERunner.kt:27-30`、`:138-143`）
+
 ### CI 环境
 
 - [ ] `testLogging` 输出 events，`exceptionFormat = FULL`
@@ -1341,5 +1393,5 @@ TabooLib 核心自带的 `database-ioc`（`taboolib.expansion.ioc`）是一个**
 - `taboolib-ioc` 测试源码: `taboolib-ioc-test/` 模块
 - `taboolib-ioc` 集成测试示例: `test-v1_20/src/test/kotlin/`
 - TabooLib 应用平台引导: `platform/platform-application/App.java`
-- 相关卡片: `05_ioc.md`（IOC 容器）、`02_lifecycle.md`（生命周期）
+- 相关卡片: `05_ioc.md`（IOC 容器）、`02_lifecycle.md`（生命周期）、`15_folia_threading.md`（Folia 归属与多区域验收）
 - 相关食谱: `setup_testing.md`

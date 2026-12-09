@@ -309,6 +309,8 @@ fun second() { }  // ← May run before first()!
 - Schedule tasks? → ACTIVE
 - Cleanup resources? → DISABLE
 
+**Folia note**: `ACTIVE` callbacks run on the global tick lane. They may access global state, but entity/block/region work must be dispatched through `submitEntityOwned` / `submitLocationOwned` or `callAtEntity` / `callAtLocation`; see `15_folia_threading.md`.
+
 ---
 
 ## Verification

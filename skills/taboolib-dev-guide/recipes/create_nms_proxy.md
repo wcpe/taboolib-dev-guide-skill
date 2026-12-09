@@ -459,11 +459,11 @@ object ActionBarCommand {
 - 检查 Mojang Mapping 变化（1.20.5+ 部分方法名改变）
 
 **Thread safety**:
-- NMS 操作（数据包发送）必须在主线程
-- 异步计算结果通过 `submit(async = false)` 切回主线程再发送
+- NMS 操作（数据包发送）在 Paper 上必须在主线程，在 Folia 上必须在拥有该玩家的实体车道
+- 异步计算结果通过 `submitEntityOwned(player) { ... }` 切回玩家归属车道再发送
 
 ## References
 
 - Card: `12_nms_proxy.md`
 - Example: `nms_proxy_basic.kt`
-- Related cards: `03_command.md` (command integration), `06_listener.md` (event listener), `07_scheduler.md` (thread safety)
+- Related cards: `03_command.md` (command integration), `06_listener.md` (event listener), `07_scheduler.md` (thread safety), `15_folia_threading.md` (Folia ownership)

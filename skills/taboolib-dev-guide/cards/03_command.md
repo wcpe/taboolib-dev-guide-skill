@@ -457,12 +457,15 @@ val reload = subCommand {
 
 **Fix**: Use async scheduler
 ```kotlin
+import taboolib.common.platform.function.submit
+import taboolib.common.platform.function.submitEntityOwned
+
 @CommandBody
 val reload = subCommand {
     execute<ProxyCommandSender> { sender, context, argument ->
         submit(async = true) {
             val result = database.query("SELECT * FROM players")
-            submit(async = false) {  // Back to main thread for messaging
+            submitEntityOwned(sender) {  // Entity-owned on Folia; main thread on Paper
                 sender.sendMessage("Reloaded: ${result.size} players")
             }
         }

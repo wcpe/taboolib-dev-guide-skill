@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const guideRoot = join(pluginRoot, 'skills', 'taboolib-dev-guide')
-const serverInfo = { name: 'taboolib-dev-guide', version: '0.4.0' }
+const serverInfo = { name: 'taboolib-dev-guide', version: '0.5.0' }
 
 const COLLECTIONS = {
   cards: { dir: 'cards', ext: '.md', label: '知识卡' },
@@ -244,7 +244,14 @@ function checkSnippet(args) {
     if (/\bsubmitAsync\s*\{|\bsubmit\s*\(\s*async\s*=\s*true/.test(entry.code)) {
       const block = lines.slice(Math.max(0, entry.line - 1), entry.line + 39).join('\n')
       if (/\b(?:player|inventory|world|entity|server)\.(?:sendMessage|teleport|setHealth|setGameMode|give|openInventory|closeInventory|kick|set|add|remove|clear|updateInventory)\b/.test(block)) {
-        add('TBL-ASYNC-BUKKIT-WRITE', 'WARN', 'submitAsync 内疑似直接写 Bukkit 对象；Bukkit API 读取/写入应在主线程调度。', entry, block.split('\n').find((line) => /\b(?:player|inventory|world|entity|server)\.(?:sendMessage|teleport|setHealth|setGameMode|give|openInventory|closeInventory|kick|set|add|remove|clear|updateInventory)\b/.test(line)) || entry.raw)
+        add('TBL-ASYNC-BUKKIT-WRITE', 'WARN', 'submitAsync 内疑似直接写 Bukkit 对象；Bukkit API 读取/写入应在实体归属车道调度（Paper: 主线程；Folia: submitEntityOwned）。', entry, block.split('\n').find((line) => /\b(?:player|inventory|world|entity|server)\.(?:sendMessage|teleport|setHealth|setGameMode|give|openInventory|closeInventory|kick|set|add|remove|clear|updateInventory)\b/.test(line)) || entry.raw)
+      }
+    }
+
+    if (/\bisPrimaryThread\b/.test(entry.code)) {
+      const block = lines.slice(Math.max(0, entry.line - 1), entry.line + 10).join('\n')
+      if (/\b(?:player|entity|world|location|block)\.(?:teleport|sendMessage|set|add|remove|spawn|getBlockAt)\b/.test(block)) {
+        add('TBL-FOLIA-PRIMARY-OWNERSHIP', 'WARN', 'Folia: isPrimaryThread 表示任一 tick 线程，不代表拥有实体/位置；实体/方块操作用 submitEntityOwned / submitLocationOwned。', entry)
       }
     }
   }
